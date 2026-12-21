@@ -5,9 +5,37 @@ import { AuthRequest } from "../services/auth.service";
 import { eraseUserData, exportUserData } from "../services/privacy.service";
 import { accountDeletionExportService } from "../services/accountDeletionExport.service";
 import { accountDeletionExportQueue } from "../jobs/queue";
+import { rateLimit } from "../middleware/rateLimit.middleware";
 
 function caller(req: AuthRequest): string | undefined {
   return req.user?.walletAddress;
+}
+
+/**
+ * Cooperative exit workflow (#744).
+ *
+ * A cooperative export is a minimized, participant-scoped snapshot used by a
+ * pilot participant leaving a cooperative. It reuses the existing
+ * `exportUserData` service so the data set stays identical to the standard
+ * self-service export, and it is rate limited to prevent bulk scraping.
+ *
+ * Authorization:
+ *  - Participants may export only their own record (`/cooperatives/:cooperativeId/export/me`).
+ *  - Admins/coordinators may export a specific participant's record
+ *    (`/admin/privacy/cooperatives/:cooperativeId/users/:walletAddress/export`).
+ *
+ * Responses never include secrets, credentials, or other participants' data.
+ */
+const cooperativeExportLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  keyGenerator: (req: AuthRequest) => caller(req) ?? req.ip ?? "anonymous",
+  message: "Too many cooperative export requests. Please try again later.",
+});
+
+function cooperativeIdParam(req: AuthRequest): string | undefined {
+  const value = req.params.cooperativeId;
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
 
 export function createPrivacyRouter() {
@@ -102,6 +130,67 @@ export function createPrivacyRouter() {
           return res.status(404).json({ error: "No deletion export found for this address. Generate one first." });
         }
         res.json(cached);
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  /**
+   * GET /cooperatives/:cooperativeId/export/me
+   * Participant self-service export for the cooperative exit workflow.
+   * Returns the caller's own minimized data snapshot; never another member's.
+   */
+  router.get(
+    "/cooperatives/:cooperativeId/export/me",
+    authMiddleware,
+    cooperativeExportLimiter,
+    async (req: AuthRequest, res: Response, next) => {
+      try {
+        const address = caller(req);
+        if (!address) return res.status(401).json({ error: "Unauthorized" });
+        const cooperativeId = cooperativeIdParam(req);
+        if (!cooperativeId) return res.status(400).json({ error: "cooperativeId is required" });
+
+        const data = await exportUserData(address);
+        res.json({
+          cooperativeId,
+          walletAddress: address,
+          exportedAt: new Date().toISOString(),
+          data,
+        });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  /**
+   * GET /admin/privacy/cooperatives/:cooperativeId/users/:walletAddress/export
+   * Admin/coordinator export for a participant leaving a cooperative.
+   * Requires admin authorization; the response is minimized to the target
+   * participant's data only.
+   */
+  router.get(
+    "/admin/privacy/cooperatives/:cooperativeId/users/:walletAddress/export",
+    authMiddleware,
+    adminMiddleware,
+    cooperativeExportLimiter,
+    async (req: AuthRequest, res: Response, next) => {
+      try {
+        const cooperativeId = cooperativeIdParam(req);
+        if (!cooperativeId) return res.status(400).json({ error: "cooperativeId is required" });
+        const walletAddress = String(req.params.walletAddress ?? "").toLowerCase();
+        if (!walletAddress) return res.status(400).json({ error: "walletAddress is required" });
+
+        const data = await exportUserData(walletAddress);
+        res.json({
+          cooperativeId,
+          walletAddress,
+          requestedBy: caller(req),
+          exportedAt: new Date().toISOString(),
+          data,
+        });
       } catch (error) {
         next(error);
       }

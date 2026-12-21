@@ -186,6 +186,94 @@ read through `useResponsiveLayout()`:
   720dp and centre it instead of stretching edge to edge.
 - **Phones:** unchanged.
 
+## Field Agent Device Setup Checklist (#742)
+
+Pilot field agents use their own phones to capture proof-of-delivery evidence and
+confirm trades. This checklist is the single source of truth for getting a device
+pilot-ready. It is referenced from the main [README](../README.md).
+
+### Roles and responsibilities
+
+**Coordinator (pilot lead / ops)**
+
+- Confirms the agent is onboarded on the backend and has the correct role before
+  handing over a device or install link.
+- Shares the install link / build channel and the `EXPO_PUBLIC_*` values the agent
+  needs (API URL, network, push provider) — never credentials.
+- Creates or approves the agent's Stellar wallet **on the agent's own device**; the
+  coordinator never asks for, receives, or stores a seed phrase or private key.
+- Verifies the agent can see their assigned trades and that the device appears in
+  the push notification provider console.
+- Records completion of this checklist for the pilot log and is the first point of
+  contact for setup problems.
+
+**Field agent (device owner)**
+
+- Installs the app from the link provided and completes every item below on their
+  own device.
+- Keeps the device passcode and biometrics enabled; the app uses them for
+  high-value trade re-authentication (see above).
+- Connects their own wallet and never shares the seed phrase, private key, or
+  device passcode with anyone, including the coordinator.
+- Reports lost/stolen devices or suspected compromise to the coordinator
+  immediately so the wallet can be rotated.
+
+### Checklist
+
+1. **Install and environment**
+   - [ ] App installed from the coordinator-provided build/link.
+   - [ ] `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_STELLAR_NETWORK`, and
+         `EXPO_PUBLIC_PUSH_PROVIDER` match the pilot environment (see
+         [Environment](#environment)).
+2. **Device permissions**
+   - [ ] Camera — required for proof-of-delivery video capture.
+   - [ ] Microphone — required for proof-of-delivery audio.
+   - [ ] Photos / media library — only if the agent attaches existing evidence.
+   - [ ] Notifications — required for trade and dispute alerts.
+   - [ ] Biometrics / device passcode — required for high-value trade
+         re-authentication (`expo-local-authentication`).
+   - [ ] Location is **not** requested; do not enable it for the pilot.
+3. **Wallet connection**
+   - [ ] Wallet created or imported on the device via the app's wallet flow
+         (Stellar Freighter / in-app wallet).
+   - [ ] Seed phrase written down offline by the agent and stored securely; it is
+         never typed into chat, email, or a coordinator form.
+   - [ ] Wallet address visible in the app and matches the address the coordinator
+         registered for the agent.
+   - [ ] A small test balance is visible on the pilot network.
+4. **Offline readiness**
+   - [ ] App opened once while online so cached trades are populated
+         (`offlineService`, SQLite).
+   - [ ] Airplane mode toggled on: cached trades still render and the
+         `OfflineBanner` appears on admin screens.
+   - [ ] Agent understands that write actions (trade confirmation, admin actions)
+         are **not** queued offline and must wait for connectivity.
+5. **Notifications**
+   - [ ] Push permission granted and a test notification received from the
+         coordinator.
+   - [ ] Agent knows where trade and dispute alerts appear in the app.
+6. **Privacy and data minimization**
+   - [ ] No seed phrases, private keys, API keys, or passwords are collected,
+         screenshotted, or shared during setup.
+   - [ ] Only the minimum personal data needed for the pilot (name, contact,
+         wallet address) is recorded by the coordinator.
+   - [ ] Evidence captured in the field is limited to what the trade requires
+         (proof-of-delivery video/photo); no unrelated personal data.
+
+### Completion point
+
+Setup is **complete** when all six sections above are ticked, the agent has
+successfully opened one assigned trade, viewed its detail, and received one test
+push notification. The coordinator records the completion date and device model in
+the pilot log. Until then the agent should not be assigned live trades.
+
+### Dispute escalation reminder
+
+If a trade goes wrong, the agent must not attempt to settle off-platform. They
+raise a dispute in the app, attach the proof-of-delivery evidence, and follow the
+mediator escalation path described in the main README. The coordinator is notified
+and acts as the pilot liaison with the mediator.
+
 ## Backend integration
 
 This mobile client integrates with the Amana backend API described in the monorepo documentation.
