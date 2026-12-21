@@ -15,14 +15,23 @@ import { AppVersionGate } from './components/AppVersionGate';
 import { initCrashReporting } from './services/crashReporting.service';
 import { BiometricLockOverlay } from './components/BiometricLockOverlay';
 import { useBiometricLock } from './hooks/useBiometricLock';
+import { CoordinatorOnboardingScreen } from './screens/CoordinatorOnboardingScreen';
+import { needsCoordinatorOnboarding } from './utils/coordinatorOnboarding';
 
 // Install before the first render so boot-time crashes are captured too.
 initCrashReporting();
 
 export default function App() {
   const scheme = useColorScheme();
-  const { getToken, token, isAdmin } = useAuthStore();
+  const { getToken, token, isAdmin, role, onboardingCompleted } = useAuthStore();
   const [bootstrapped, setBootstrapped] = useState(false);
+  // Guided access for new cooperative coordinators (issue #756). Only applies
+  // to authenticated coordinators whose onboarding is not yet complete.
+  const showCoordinatorOnboarding = needsCoordinatorOnboarding({
+    token,
+    role,
+    onboardingCompleted,
+  });
   // Optional biometric re-auth on resume (issue #258); inert when signed out.
   const { locked, unlock } = useBiometricLock(!!token);
 
@@ -62,7 +71,11 @@ export default function App() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <AppVersionGate>
-          <AppNavigator isAuthenticated={!!token} isAdmin={isAdmin} />
+          {showCoordinatorOnboarding ? (
+            <CoordinatorOnboardingScreen />
+          ) : (
+            <AppNavigator isAuthenticated={!!token} isAdmin={isAdmin} />
+          )}
           {locked && <BiometricLockOverlay onUnlock={unlock} />}
         </AppVersionGate>
         <StatusBar style={isDark ? 'light' : 'dark'} />

@@ -190,9 +190,89 @@ Excluded:
 
 Keep this guide in sync with the release automation configuration whenever labels or inclusion rules change.
 
+## Plain-language financial terms glossary
+
+This glossary defines the trade and settlement terms used across the backend API, web
+frontend, and mobile app. User-facing copy (settlement previews, status labels, onboarding
+screens, and error messages) must use these terms consistently so farmers, buyers, and
+cooperative coordinators see the same words for the same concept on every platform.
+
+| Term | Plain-language meaning | Notes |
+| --- | --- | --- |
+| **Escrow** | Money held safely by innov8 until the trade is settled. | Never described as "locked funds" or "smart contract balance" in user-facing copy. |
+| **Escrowed value** | The total amount the buyer paid into escrow for a trade. | Shown in the trade's currency (e.g. cNGN). |
+| **Delivered value** | The value of goods the buyer confirmed as received. | Equals escrowed value on a full delivery. |
+| **Loss** | The value of goods that were not delivered or were rejected. | `Delivered value + Loss = Escrowed value`. |
+| **Fee** | The platform's settlement fee, charged on the delivered value only. | Never charged on the loss portion. |
+| **Farmer payout** | What the farmer receives: delivered value minus fee. | Zero on a total loss. |
+| **Buyer refund** | What the buyer gets back: the loss amount. | Zero on a full delivery. |
+| **Settlement preview** | A read-only estimate of the payout, refund, and fee before settlement runs. | Does not move funds or change trade state. |
+| **Trade status** | The current stage of a trade (e.g. funded, in transit, delivered, disputed, settled). | Must read identically on web and mobile. |
+| **Loss ratio** | The agreed share of loss borne by each party when a delivery is partial. | Negotiated per trade. |
+| **Coordinator** | A cooperative staff member who helps farmers use innov8. | Sees only their own cooperative's trades. |
+
+Rules for user-facing wording:
+
+- Use "fee", not "commission", "charge", or "spread".
+- Use "payout" for money going to the farmer and "refund" for money going back to the buyer.
+- Amounts are always shown with their currency and rounded per the settlement rules above.
+- Error messages describe what went wrong in plain language and never include party
+  identifiers, wallet addresses, or amounts beyond what the caller already supplied.
+
+See [`docs/financial-terms-glossary.md`](docs/financial-terms-glossary.md) for the full
+review record, including the intended users, inputs, and measurable outcome of the review.
+
+## Settlement preview usability test
+
+The settlement preview is validated with farmers, buyers, and cooperative coordinators
+before release. The test plan, participant profile, tasks, and recorded results live in
+[`docs/settlement-preview-usability-test.md`](docs/settlement-preview-usability-test.md).
+
+Summary of what is validated:
+
+- **Intended users:** smallholder farmers, buyers, and cooperative coordinators.
+- **Inputs:** representative trade lifecycle cases (full delivery, partial delivery, total
+  loss, disputed trade) using the same domain rules as the settlement engine.
+- **Measurable outcome:** at least 90% of participants correctly explain their payout or
+  refund and the fee after viewing the preview, with no participant able to see another
+  party's personal data.
+- **Failure scenarios covered:** invalid inputs, mismatched totals, out-of-range fee rates,
+  and offline/unavailable preview all show a plain-language message and leave escrow
+  unchanged.
+
+## Cross-platform trade status parity
+
+Trade status labels and transitions must be identical on the backend API, web frontend,
+and mobile app. The canonical status list and the parity check procedure are documented in
+[`docs/trade-status-parity.md`](docs/trade-status-parity.md).
+
+- The backend is the source of truth for trade status; clients render the status returned
+  by the API and never derive or rename it locally.
+- Each platform maps every API status to a plain-language label from the glossary above.
+- Parity checks compare the status set and labels across platforms in CI; a mismatch fails
+  the check.
+- Unknown or unexpected statuses are shown as a neutral "Status unavailable" message rather
+  than a raw enum value.
+
+## Guided access for new cooperative coordinators
+
+New cooperative coordinators get a short guided setup that walks them through connecting a
+wallet, confirming their cooperative, and viewing their first trade. The guide is
+documented in [`docs/coordinator-onboarding.md`](docs/coordinator-onboarding.md) and is
+implemented per platform:
+
+- **Backend:** onboarding endpoints report progress and required steps; they never return
+  wallet secrets or other members' personal data.
+- **Web:** `frontend/README.md` describes the onboarding screens and configuration.
+- **Mobile:** `mobile/README.md` describes the onboarding flow and offline behavior.
+
+Coordinator onboarding is limited to the coordinator's own cooperative. Requests for
+another cooperative's onboarding state are rejected with a generic authorization error.
+
 ## Mobile network state action guards
 
 The mobile app must not silently fail or queue unsupported work while the device is offline.
+=======
 
 - Network-dependent actions (submitting escrow transactions, syncing, uploading evidence) are **disabled** while offline and surface an inline explanation to the user.
 - Only actions explicitly marked as offline-queueable are queued; all other actions are blocked with a clear message until connectivity returns.

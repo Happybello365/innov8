@@ -21,10 +21,20 @@ import { trackAuthEvent } from "@/lib/analytics";
 
 const TOKEN_STORAGE_KEY = "amana_jwt";
 
+export type UserRole = "farmer" | "buyer" | "coordinator" | "admin";
+
+export interface OnboardingStatus {
+  completed: boolean;
+  currentStep: number;
+  totalSteps: number;
+}
+
 interface AuthState {
   address: string | null;
   shortAddress: string | null;
   token: string | null;
+  role: UserRole | null;
+  onboarding: OnboardingStatus | null;
   isAuthenticated: boolean;
   isWalletConnected: boolean;
   isWalletDetected: boolean;
@@ -71,11 +81,48 @@ function isTokenExpired(token: string): boolean {
   }
 }
 
+const VALID_ROLES: readonly UserRole[] = ["farmer", "buyer", "coordinator", "admin"];
+
+function normalizeRole(role: unknown): UserRole | null {
+  return typeof role === "string" && (VALID_ROLES as readonly string[]).includes(role)
+    ? (role as UserRole)
+    : null;
+}
+
+function normalizeOnboarding(onboarding: unknown): OnboardingStatus | null {
+  if (!onboarding || typeof onboarding !== "object") return null;
+  const record = onboarding as Record<string, unknown>;
+  const completed = record.completed === true;
+  const currentStep =
+    typeof record.currentStep === "number" && Number.isFinite(record.currentStep)
+      ? Math.max(0, Math.floor(record.currentStep))
+      : 0;
+  const totalSteps =
+    typeof record.totalSteps === "number" && Number.isFinite(record.totalSteps)
+      ? Math.max(0, Math.floor(record.totalSteps))
+      : 0;
+  return { completed, currentStep, totalSteps };
+}
+
+function readTokenClaims(token: string): { role: UserRole | null; onboarding: OnboardingStatus | null } {
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1]));
+    return {
+      role: normalizeRole(payload.role),
+      onboarding: normalizeOnboarding(payload.onboarding),
+    };
+  } catch {
+    return { role: null, onboarding: null };
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({
     address: null,
     shortAddress: null,
     token: null,
+    role: null,
+    onboarding: null,
     isAuthenticated: false,
     isWalletConnected: false,
     isWalletDetected: false,
@@ -119,16 +166,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       let token: string | null = null;
       let isAuthenticated = false;
+      let role: UserRole | null = null;
+      let onboarding: OnboardingStatus | null = null;
 
       if (storedToken && !isTokenExpired(storedToken)) {
         token = storedToken;
         isAuthenticated = true;
+        const claims = readTokenClaims(storedToken);
+        role = claims.role;
+        onboarding = claims.onboarding;
       }
 
       setState({
         address,
         shortAddress: address ? shortenAddress(address) : null,
         token,
+        role,
+        onboarding,
         isAuthenticated,
         isWalletConnected: hasWallet && hasPermission,
         isWalletDetected: hasWallet,
@@ -205,13 +259,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const signedChallenge = typeof signedMessage === "string" 
         ? signedMessage 
         : Buffer.from(signedMessage).toString("base64url");
-      const { token } = await api.auth.verify(state.address, signedChallenge);
+      const verifyResult = await api.auth.verify(state.address, signedChallenge);
+      const { token } = verifyResult;
+      const claims = readTokenClaims(token);
+      const role = normalizeRole(verifyResult.role) ?? claims.role;
+      const onboarding = normalizeOnboarding(verifyResult.onboarding) ?? claims.onboarding;
 
       setStoredToken(token);
 
       setState((prev) => ({
         ...prev,
         token,
+        role,
+        onboarding,
         isAuthenticated: true,
         isLoading: false,
         error: null,
@@ -248,6 +308,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setState((prev) => ({
       ...prev,
       token: null,
+      role: null,
+      onboarding: null,
       isAuthenticated: false,
       error: null,
     }));
@@ -271,6 +333,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setState((prev) => ({
         ...prev,
         token: null,
+        role: null,
+        onboarding: null,
         isAuthenticated: false,
       }));
       return;
@@ -282,6 +346,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setState((prev) => ({
         ...prev,
         token: null,
+        role: null,
+        onboarding: null,
         isAuthenticated: false,
         error: "Session expired. Please authenticate again.",
       }));
