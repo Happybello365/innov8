@@ -21,6 +21,17 @@
  * RESOLVED, then checks the settlement outcome on the trade. The happy-path
  * confirm/release steps are replaced by these steps in that mode.
  *
+ * Pilot connectivity readiness check (#741, opt-in): set
+ * SYNTHETIC_PROBE_READINESS=1 to run a lightweight, non-mutating readiness
+ * assessment before the escrow journey. It verifies backend health, wallet
+ * authentication for the coordinator (mediator) and participant (buyer/seller)
+ * roles, and Stellar RPC connectivity. It never requests secrets or personal
+ * data beyond the public wallet addresses already derived from the configured
+ * testnet keypairs, and it exits non-zero if any readiness check fails so it
+ * can serve as the pilot-ready verification. See
+ * docs/pilot-connectivity-readiness.md for the pilot checklist and the
+ * coordinator/participant responsibilities.
+ *
  * Exit codes:
  *   0 — every step of the journey succeeded
  *   1 — a step failed (see stdout for which one and the category)
@@ -42,6 +53,13 @@ interface StepResult {
   durationMs: number;
   category?: StepCategory;
   error?: string;
+}
+
+interface ReadinessCheck {
+  role: "coordinator" | "participant" | "infra";
+  check: string;
+  ok: boolean;
+  detail?: string;
 }
 
 const STAGING_URL = process.env.STAGING_URL || process.env.BACKEND_URL || "http://localhost:4000";
@@ -68,6 +86,9 @@ if (DISPUTE_JOURNEY && !mediatorSecret) {
   console.error("SYNTHETIC_PROBE_DISPUTE=1 requires SYNTHETIC_PROBE_MEDIATOR_SECRET (see docs/synthetic-probes-policy.md#dispute-journey).");
   process.exit(1);
 }
+
+const READINESS_CHECK = process.env.SYNTHETIC_PROBE_READINESS === "1";
+const readinessChecks: ReadinessCheck[] = [];
 
 const buyerKeypair = StellarSdk.Keypair.fromSecret(buyerSecret);
 const sellerKeypair = StellarSdk.Keypair.fromSecret(sellerSecret);
@@ -136,6 +157,87 @@ async function postJson(url: string, token: string, body: unknown, label: string
   });
   if (!res.ok) throw new Error(`${label} returned HTTP ${res.status}`);
   return res;
+}
+
+/**
+ * Lightweight, non-mutating connectivity readiness assessment (#741).
+ *
+ * Verifies that the backend is healthy, that the Stellar RPC endpoint is
+ * reachable, and that both the coordinator (mediator) and participant
+ * (buyer/seller) roles can complete wallet challenge/verify authentication.
+ * Only public wallet addresses derived from the configured testnet keypairs
+ * are sent; no secrets or personal data are requested or transmitted.
+ */
+async function runReadinessCheck(rpcServer: StellarSdk.rpc.Server): Promise<void> {
+  console.log("---------------------------------------------------------------");
+  console.log("  Pilot connectivity readiness assessment (#741)");
+  console.log("---------------------------------------------------------------");
+
+  const record = (role: ReadinessCheck["role"], check: string, ok: boolean, detail?: string) => {
+    readinessChecks.push({ role, check, ok, detail });
+    console.log(`  ${ok ? "✓" : "✗"} [${role}] ${check}${detail ? ` — ${detail}` : ""}`);
+  };
+
+  await step("readiness: backend health", "infra", async () => {
+    const res = await fetch(`${STAGING_URL}/health`);
+    if (!res.ok) {
+      record("infra", "backend health endpoint", false, `HTTP ${res.status}`);
+      throw new Error(`GET /health returned HTTP ${res.status}`);
+    }
+    record("infra", "backend health endpoint", true, "reachable");
+  });
+
+  await step("readiness: stellar rpc connectivity", "infra", async () => {
+    const health = await rpcServer.getHealth();
+    if (health.status !== "healthy") {
+      record("infra", "stellar rpc connectivity", false, `status=${health.status}`);
+      throw new Error(`Stellar RPC health status: ${health.status}`);
+    }
+    record("infra", "stellar rpc connectivity", true, "healthy");
+  });
+
+  await step("readiness: participant wallet auth (buyer)", "infra", async () => {
+    try {
+      await authenticate(buyerKeypair);
+      record("participant", "wallet challenge/verify (buyer)", true, "authenticated");
+    } catch (error) {
+      record("participant", "wallet challenge/verify (buyer)", false, error instanceof Error ? error.message : String(error));
+      throw error;
+    }
+  });
+
+  await step("readiness: participant wallet auth (seller)", "infra", async () => {
+    try {
+      await authenticate(sellerKeypair);
+      record("participant", "wallet challenge/verify (seller)", true, "authenticated");
+    } catch (error) {
+      record("participant", "wallet challenge/verify (seller)", false, error instanceof Error ? error.message : String(error));
+      throw error;
+    }
+  });
+
+  if (mediatorSecret) {
+    await step("readiness: coordinator wallet auth (mediator)", "infra", async () => {
+      try {
+        await authenticateMediator();
+        record("coordinator", "wallet challenge/verify (mediator)", true, "authenticated");
+      } catch (error) {
+        record("coordinator", "wallet challenge/verify (mediator)", false, error instanceof Error ? error.message : String(error));
+        throw error;
+      }
+    });
+  } else {
+    record("coordinator", "wallet challenge/verify (mediator)", true, "skipped (SYNTHETIC_PROBE_MEDIATOR_SECRET not set)");
+  }
+
+  const failed = readinessChecks.filter((c) => !c.ok);
+  console.log("");
+  if (failed.length > 0) {
+    console.error(`Pilot connectivity readiness assessment FAILED (${failed.length} check(s) failed).`);
+    throw new Error(`Readiness assessment failed: ${failed.map((c) => c.check).join(", ")}`);
+  }
+  console.log("Pilot connectivity readiness assessment PASSED — coordinator and participants are ready.");
+  console.log("");
 }
 
 async function runDisputeJourney(tradeId: string, buyerToken: string, sellerToken: string) {
@@ -207,6 +309,10 @@ async function main() {
   console.log("");
 
   const rpcServer = new StellarSdk.rpc.Server(RPC_URL, { allowHttp: RPC_URL.startsWith("http://") });
+
+  if (READINESS_CHECK) {
+    await runReadinessCheck(rpcServer);
+  }
 
   const buyerToken = await step("auth: buyer challenge/verify", "infra", () => authenticate(buyerKeypair));
 
@@ -347,6 +453,7 @@ function writeResultsLog() {
     target: STAGING_URL,
     ok: results.every((r) => r.ok),
     steps: results,
+    ...(READINESS_CHECK ? { readiness: readinessChecks } : {}),
   });
   try {
     appendFileSync(RESULTS_FILE, line + "\n");

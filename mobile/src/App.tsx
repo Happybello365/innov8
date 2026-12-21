@@ -15,6 +15,7 @@ import { AppVersionGate } from './components/AppVersionGate';
 import { initCrashReporting } from './services/crashReporting.service';
 import { BiometricLockOverlay } from './components/BiometricLockOverlay';
 import { useBiometricLock } from './hooks/useBiometricLock';
+import { validateDeviceSetup } from './services/deviceSetup.service';
 
 // Install before the first render so boot-time crashes are captured too.
 initCrashReporting();
@@ -29,6 +30,22 @@ export default function App() {
   useEffect(() => {
     getToken().finally(() => setBootstrapped(true));
   }, [getToken]);
+
+  // Field agent device setup checklist (issue #742): validate permissions,
+  // wallet connection and offline readiness once the session is restored.
+  // The result is exposed on the global scope so the checklist screen can
+  // confirm completion without collecting any personal data.
+  useEffect(() => {
+    if (!bootstrapped) return;
+    let cancelled = false;
+    validateDeviceSetup({ isAuthenticated: !!token }).then((result) => {
+      if (cancelled) return;
+      (globalThis as { __deviceSetupResult?: typeof result }).__deviceSetupResult = result;
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [bootstrapped, token]);
 
   useEffect(() => {
     if (!token) return;

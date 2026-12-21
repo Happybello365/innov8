@@ -67,6 +67,48 @@ export interface DeletionExport {
   notificationPreference: unknown;
 }
 
+/**
+ * Cooperative-level export (issue #744).
+ *
+ * A cooperative exit is complete only once every participant has received
+ * their own per-user export (see `DeletionExport`) and the coordinator has
+ * recorded the completion point. This envelope is the coordinator-facing
+ * summary: it carries per-participant export status and the completion
+ * marker, but never duplicates participant data or secrets.
+ */
+export interface CooperativeExportParticipant {
+  walletAddress: string;
+  /** True when a per-user export snapshot is currently cached for this participant. */
+  exportReady: boolean;
+  /** ISO timestamp of the cached snapshot, when available. */
+  exportedAt: string | null;
+  /** Number of user-owned records included in the participant's export. */
+  recordCount: number;
+}
+
+export interface CooperativeExport {
+  exportedAt: string;
+  cooperativeId: string;
+  /** Coordinator wallet address that requested the export (authorization subject). */
+  requestedBy: string;
+  participants: CooperativeExportParticipant[];
+  /**
+   * Completion point: true only when every participant has a cached export.
+   * The cooperative exit workflow is considered complete when this is true
+   * and `completedAt` is set.
+   */
+  complete: boolean;
+  completedAt: string | null;
+}
+
+/** Minimal shape of a cooperative membership row used for authorization. */
+export interface CooperativeMembership {
+  cooperativeId: string;
+  walletAddress: string;
+  role: "COORDINATOR" | "PARTICIPANT";
+}
+=======
+
 export class AccountDeletionExportService {
   constructor(private readonly db: PrismaClient = defaultPrisma) {}
 
@@ -268,6 +310,92 @@ export class AccountDeletionExportService {
       appLogger.debug({ err, walletAddress }, "Account deletion export: eviction failed (non-fatal)");
     }
   }
+
+  /**
+   * Cooperative exit export (issue #744).
+   *
+   * Responsibilities:
+   *  - Coordinator: requests the cooperative export and confirms the exit.
+   *  - Participant: requests their own per-user export via
+   *    `generateDeletionExport` before leaving.
+   *
+   * Authorization: only a member with role COORDINATOR of the cooperative may
+   * request the cooperative-level export. Participants may only export their
+   * own data (through `generateDeletionExport`).
+   *
+   * Data minimisation: the cooperative envelope contains only wallet
+   * addresses, export readiness flags, timestamps and record counts. It never
+   * embeds participant payloads or secrets.
+   *
+   * Completion point: the workflow is complete when every participant has a
+   * cached per-user export; `completedAt` is then recorded.
+   */
+  async generateCooperativeExport(
+    cooperativeId: string,
+    requestedBy: string,
+    memberships: CooperativeMembership[],
+  ): Promise<CooperativeExport> {
+    const requester = normalizeAddress(requestedBy);
+    const members = memberships.filter((m) => m.cooperativeId === cooperativeId);
+
+    const requesterMembership = members.find(
+      (m) => normalizeAddress(m.walletAddress) === requester,
+    );
+    if (!requesterMembership || requesterMembership.role !== "COORDINATOR") {
+      throw new AppError(
+        ErrorCode.FORBIDDEN,
+        "Only a cooperative coordinator may request a cooperative export",
+        403,
+      );
+    }
+
+    const participants: CooperativeExportParticipant[] = [];
+    for (const member of members) {
+      const walletAddress = normalizeAddress(member.walletAddress);
+      const cached = await this.getCachedExport(walletAddress);
+      participants.push({
+        walletAddress,
+        exportReady: cached !== null,
+        exportedAt: cached?.exportedAt ?? null,
+        recordCount: cached ? countExportRecords(cached) : 0,
+      });
+    }
+
+    const complete = participants.length > 0 && participants.every((p) => p.exportReady);
+    const exportedAt = new Date().toISOString();
+
+    const result: CooperativeExport = {
+      exportedAt,
+      cooperativeId,
+      requestedBy: requester,
+      participants,
+      complete,
+      completedAt: complete ? exportedAt : null,
+    };
+
+    appLogger.info(
+      { cooperativeId, requestedBy: requester, complete, participantCount: participants.length },
+      "Cooperative export generated",
+    );
+
+    return result;
+  }
+}
+
+/** Count user-owned records in a per-user export without exposing their contents. */
+function countExportRecords(snapshot: DeletionExport): number {
+  return (
+    snapshot.trades.buyer.length +
+    snapshot.trades.seller.length +
+    snapshot.disputes.length +
+    snapshot.vaults.length +
+    snapshot.goals.length +
+    snapshot.tradeTemplates.length +
+    snapshot.watchlist.length +
+    snapshot.webhookSubscriptions.length +
+    snapshot.notifications.length +
+    (snapshot.notificationPreference ? 1 : 0)
+  );
 }
 
 export const accountDeletionExportService = new AccountDeletionExportService();
