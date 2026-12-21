@@ -91,6 +91,61 @@ npm run test:visual
 npm run test:visual:update
 ```
 
+## Pilot Workflows
+
+The pilot area exposes four user-facing workflows for coordinators and participants. All of them are read/write screens under the pilot routes and reuse the existing wallet and auth helpers rather than introducing new ones.
+
+### Wallet and authorization requirements
+
+- Every pilot screen requires a connected Stellar wallet. Connection state comes from `useAuth` and route access is gated by `useWalletGuard`; unauthenticated or disconnected users are redirected to the wallet connect flow before any pilot form renders.
+- Forms never ask for seed phrases, secret keys, private keys, or wallet passwords. Signing, when required, happens through the connected wallet provider (Freighter) and the UI only displays the resulting public key and transaction hash.
+- Coordinator-only actions (publishing a checklist, recording an escalation contact, closing a consent round) are hidden and rejected for participant wallets. Authorization is enforced by the backend; the UI only reflects the returned role.
+
+### Consent collection
+
+- **Where**: pilot consent screen, reachable by coordinators from the pilot dashboard and by participants from their invitation link.
+- **Coordinator responsibilities**: select the pilot cohort, publish the consent text version, and monitor acknowledgement counts. The coordinator cannot edit a participant's response.
+- **Participant responsibilities**: review the consent text and record an explicit accept or decline.
+- **Data requested**: wallet public key (from the session, not typed), display name, role (coordinator/participant), consent version, decision, and timestamp.
+- **Data explicitly not requested**: email address, phone number, government ID, date of birth, bank details, seed phrase or secret key, and any free-text personal narrative.
+- **Completion state**: the workflow is complete for a participant once a decision is recorded for the current consent version; the screen shows an "Acknowledged" badge with the version and timestamp. Coordinators see the workflow as complete when every invited participant has a recorded decision. A new consent version resets participants to "Pending".
+
+### Coordinator handover checklist
+
+- **Where**: pilot handover screen, visible to coordinators and read-only for participants.
+- **Coordinator responsibilities**: tick each handover item (wallet funded, mediator contact confirmed, escalation path shared, payout schedule agreed) and submit the checklist. Only the coordinator can mark items complete.
+- **Participant responsibilities**: review the shared checklist and acknowledge receipt.
+- **Data requested**: checklist item states, optional short note per item (capped length), wallet public key, and timestamps.
+- **Data explicitly not requested**: participant contact details, off-platform credentials, or any secret material.
+- **Completion state**: items render as "Open" or "Done"; the checklist shows "Handover complete" once all items are ticked and the participant has acknowledged. Acknowledgement is displayed as a timestamped badge and cannot be silently cleared.
+
+### Dispute escalation contacts
+
+- **Where**: pilot escalation screen, reachable from the pilot dashboard and from any active escrow detail view.
+- **Coordinator responsibilities**: record the mediator and escalation contact for the pilot, confirm the escalation window, and keep the contact current.
+- **Participant responsibilities**: confirm they can see the escalation contact and raise a dispute through the provided path rather than off-platform.
+- **Data requested**: mediator display name, role, wallet public key or on-platform handle, escalation window, and an optional note.
+- **Data explicitly not requested**: personal phone numbers, home addresses, email addresses, or any private keys. Contacts are referenced by on-platform handle or public key only.
+- **Completion state**: the screen shows "Escalation contact confirmed" once a contact is recorded and acknowledged by the participant. If no contact is recorded, the screen shows a blocking "Escalation contact required" notice and links to the mediator directory.
+
+### Cooperative payout confirmation survey
+
+- **Where**: pilot payout survey screen, shown to participants after a payout is marked settled and to coordinators as a summary view.
+- **Coordinator responsibilities**: confirm the payout batch is settled before the survey opens, and review aggregate responses only.
+- **Participant responsibilities**: confirm whether the payout amount and timing matched expectations and optionally add a short comment.
+- **Data requested**: payout reference, confirmation choice (received / not received / partial), optional short comment, wallet public key, and timestamp.
+- **Data explicitly not requested**: bank account numbers, payout destination details, identity documents, or contact information. Payout references are opaque identifiers, not account data.
+- **Completion state**: the survey shows "Submitted" with a timestamp once a response is recorded, and the participant cannot submit twice for the same payout reference. Coordinators see per-payout counts of submitted responses, never individual comments attributed to a wallet.
+
+### Pilot checklist for reviewers
+
+- [ ] Connect a wallet and confirm `useWalletGuard` redirects when disconnected.
+- [ ] Complete consent collection as a participant and verify the "Acknowledged" state.
+- [ ] Tick and submit the handover checklist as a coordinator; verify participants see it read-only.
+- [ ] Record an escalation contact and verify the "Escalation contact confirmed" state.
+- [ ] Submit the payout confirmation survey and verify duplicate submission is blocked.
+- [ ] Confirm no pilot form requests a seed phrase, secret key, email, phone number, or bank details.
+
 ## Notes
 
 - `app/` contains the Next.js application and page routing.

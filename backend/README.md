@@ -110,7 +110,73 @@ How trade evidence (Proof-of-Delivery videos, photos, documents) is collected,
 pinned to IPFS via Pinata, retained, deleted, and shared during disputes is
 documented in [`docs/evidence-data-lifecycle.md`](docs/evidence-data-lifecycle.md).
 
+## Pilot Workflows
+
+The pilot area exposes four focused workflows under `/api/v1/pilot`. They reuse
+existing domain rules (cooperative eligibility, wallet safety, mediator
+responsibilities, and dispute escalation) rather than duplicating them.
+
+| Workflow | Endpoint | Who may call it | Completion state |
+| --- | --- | --- | --- |
+| Participant consent collection | `POST /api/v1/pilot/consents`, `GET /api/v1/pilot/consents/me` | Any authenticated participant (`authMiddleware`) | `consent.completedAt` is set once the participant accepts the current consent version |
+| Coordinator handover checklist | `POST /api/v1/pilot/handover`, `PATCH /api/v1/pilot/handover/:id/items/:itemId` | Pilot coordinators (admin allowlist) | `handover.status === 'completed'` when every required item is checked |
+| Dispute escalation contact | `POST /api/v1/pilot/escalations`, `GET /api/v1/pilot/escalations/:id` | Participants open; mediators/admins triage (`authMiddleware` + mediator/admin allowlist) | `escalation.status === 'resolved'` after a mediator records an outcome |
+| Cooperative payout confirmation survey | `POST /api/v1/pilot/payout-surveys`, `GET /api/v1/pilot/payout-surveys/summary` | Participants submit; admins read the summary | `survey.submittedAt` is set; summary is complete when all invited cooperatives have responded |
+
+### Authorization
+
+- All pilot routes are mounted behind `authMiddleware`; unauthenticated requests
+  receive `401` in the standard error shape.
+- Coordinator-only actions (handover checklist creation/updates) and mediator
+  triage actions (escalation resolution, payout survey summary) additionally
+  require the caller's wallet to be present in the configured admin/mediator
+  allowlists. Non-allowlisted callers receive `403`.
+- Participants can only read and write their own consent, escalation, and survey
+  records; cross-participant access is rejected.
+
+### Data minimization and privacy
+
+- Pilot payloads never request secrets: no private keys, seed phrases, wallet
+  passwords, or API credentials. Wallet addresses are the only identifier
+  required, and they are validated with the existing Stellar address helper.
+- Only the minimum personal data needed to run the pilot is collected (display
+  name, role, cooperative name, free-text feedback). Contact details are
+  optional and are stored only when the participant chooses to provide them for
+  escalation follow-up.
+- Any read of stored PII (consent contact details, escalation contact details)
+  is recorded through the existing `piiAudit` helper so access is auditable.
+- Handover and escalation records are appended to the existing audit chain
+  (`auditChain`), giving a tamper-evident trail of who changed what and when.
+- Dispute escalation follows the README escalation expectations: participants
+  raise an escalation, a mediator triages it, and unresolved items are handed to
+  the coordinator rather than settled unilaterally.
+
+### Operational configuration
+
+- `PILOT_ADMIN_WALLETS` / `PILOT_MEDIATOR_WALLETS` (comma-separated Stellar
+  addresses) control the coordinator and mediator allowlists. If unset, the
+  existing admin allowlist configuration is used.
+- `PILOT_CONSENT_VERSION` identifies the current consent text version; bumping
+  it requires participants to re-accept.
+- No new secrets are introduced by these workflows.
+
+### Running the pilot verification
+
+```bash
+# Pilot workflow regression tests
+npx jest --config jest.config.js --forceExit --testPathPatterns='pilot\.' --verbose
+
+# End-to-end pilot scenario check (no secrets or real PII required)
+npm run pilot:verify
+```
+
+The verification script walks a representative pilot scenario (consent →
+handover → payout survey → simulated dispute escalation) against a local or
+staging environment and asserts that no secrets or unnecessary personal data are
+requested.
+
 ## Notes
+=======
 
 - `prisma/` contains schema and seed logic for the backend database.
 - `src/` contains the Express server, routes, middleware, services, and docs.
