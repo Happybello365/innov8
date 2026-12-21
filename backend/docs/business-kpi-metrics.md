@@ -1,6 +1,7 @@
 # Business KPI Metrics Catalog
 
 > Addresses issue #232 — product funnel analytics instrumentation.
+> Addresses issue #749 — cooperative-level activity dashboard.
 
 ## Overview
 
@@ -115,6 +116,77 @@ detections.
 
 ---
 
+## Cooperative-Level Activity Dashboard
+
+> Addresses issue #749 — cooperative-level activity dashboard.
+
+### Intended users
+
+- **Cooperative administrators** — monitor trade completion, settlement
+  outcomes, and pilot progress for their cooperative.
+- **Operations / support staff** — spot stalled trades and dispute spikes
+  early.
+- **Programme leads** — track pilot progress against measurable outcomes.
+
+### Inputs
+
+All inputs come from the existing low-cardinality metrics above. No new
+per-entity labels are introduced; cooperative scoping is applied at query time
+via the cooperative identifier already present in structured logs and the
+`cooperative_id` dimension exposed by the metrics pipeline. Never add
+`tradeId`, `buyerAddress`, or any personal identifier as a label.
+
+| Input metric | Purpose |
+|---|---|
+| `amana_trades_total{event}` | Trade lifecycle counts (created, funded, delivered, released, disputed, expired) |
+| `amana_trade_time_to_fund_ms` | Funding latency |
+| `amana_trade_time_to_release_ms{outcome}` | Settlement speed by outcome |
+| `amana_trade_gmv_usdc_cents{outcome}` | Trade volume in USDC cents |
+| `amana_dispute_rate_anomalies_total{outcome}` | Dispute detection events |
+
+### Measurable outcomes
+
+- **Trade completion rate**: `released / created` over the reporting window.
+- **Settlement outcome split**: `released` vs `refunded` counts and GMV.
+- **Dispute rate**: `disputed / funded` (see recording rule above).
+- **Pilot progress**: cumulative `released` count and GMV per cooperative.
+- **Funding latency**: p95 of `amana_trade_time_to_fund_ms`.
+
+### Example queries
+
+```promql
+# Trade completion rate for a cooperative over 24h
+sum(increase(amana_trades_total{event="released",cooperative_id="<coop>"}[24h]))
+/
+sum(increase(amana_trades_total{event="created",cooperative_id="<coop>"}[24h]))
+
+# Settlement outcome split (counts)
+sum by (outcome) (increase(amana_trade_time_to_release_ms_count{cooperative_id="<coop>"}[24h]))
+
+# Released GMV in USD
+sum(increase(amana_trade_gmv_usdc_cents_sum{outcome="released",cooperative_id="<coop>"}[24h])) / 100
+```
+
+### Privacy and authorization
+
+- Dashboard access is restricted to authenticated cooperative administrators
+  and operations staff; authorization is enforced by the existing role checks.
+- Only aggregate, low-cardinality metrics are exposed — no buyer/seller
+  addresses, trade IDs, or personal data appear in labels or panels.
+- Entity-level detail remains in structured logs with existing access controls.
+
+### Validation scenarios
+
+- **Successful trade**: `created → funded → delivered → released` increments
+  the expected counters and GMV.
+- **Expired trade**: `created → expired` increments `expired` and refund
+  outcome without inflating released GMV.
+- **Disputed trade**: `funded → disputed` raises the dispute rate and anomaly
+  counter.
+- **Regression**: cooperative scoping does not alter global metric values.
+
+---
+
 ## Cardinality Notes
 
 All labels are **low-cardinality by design** — `event` has 8 fixed values,
@@ -218,17 +290,3 @@ and `amana_trades_total{event="expired"}`.
 2. `curl http://localhost:9464/metrics | grep amana_trades`
 3. Create, fund, and release a trade through the API.
 4. Re-curl; counters should have incremented.
-
-For the time-based histograms, look for `amana_trade_time_to_fund_ms_bucket`
-and `amana_trade_time_to_release_ms_bucket` lines.
-
----
-
-## Implementation files
-
-| File | Role |
-|---|---|
-| `src/lib/metrics.ts` | Metric definitions and `record*` functions |
-| `src/services/eventHandlers.ts` | Wires funnel counters + GMV to on-chain events |
-| `src/services/trade.service.ts` | Wires `created` counter to DB-side creation |
-| `src/services/tradeExpiry.service.ts` | Wires `expired` counter to the sweeper |

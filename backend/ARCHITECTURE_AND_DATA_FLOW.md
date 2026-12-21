@@ -136,3 +136,99 @@ are authenticated, validated, and then handled by the service layer, which
 persists state through the data layer. Smart contracts on-chain hold escrow
 state and are reconciled by backend jobs. See the sections below for the
 detailed flows.
+
+## Cooperative-level activity dashboard
+
+The cooperative-level activity dashboard gives cooperative administrators and
+operations staff a trustworthy, aggregate view of trade completion, settlement
+outcomes, and pilot progress for their cooperative. It is intentionally
+cooperative-scoped: a viewer only sees activity for the cooperative(s) they are
+authorized to administer, and the dashboard never exposes secrets or
+unnecessary personal data.
+
+### Intended users
+
+- **Cooperative administrators** — monitor trade completion and settlement
+  outcomes for their cooperative and track pilot progress.
+- **Operations staff** — investigate failed or pending settlements and confirm
+  that payouts are progressing.
+- **Pilot stakeholders** — review aggregate pilot progress without needing
+  access to individual farmer or buyer records.
+
+Access is enforced by the existing authorization rules: the dashboard reuses
+the same cooperative membership checks as the rest of the API and returns only
+aggregates for cooperatives the caller is permitted to view.
+
+### Inputs
+
+All inputs are derived from existing persisted records (orders, escrow state,
+settlement/payment records, and pilot configuration) using the existing domain
+rules and helpers rather than duplicating trade or settlement logic. The
+dashboard accepts:
+
+- **Cooperative identifier** — scopes every metric to a single cooperative.
+- **Date range** — inclusive start/end timestamps for the reporting window.
+- **Optional trade/settlement status filters** — narrow results to specific
+  lifecycle states (for example, completed, pending, failed).
+
+### Metrics and terminology
+
+Metrics use the same trade and settlement terminology as the rest of the
+platform:
+
+- **Trade completion** — count and rate of trades that reached a completed
+  state within the window, relative to trades started in the window.
+- **Settlement outcomes** — counts of settled, pending, and failed settlements,
+  with failure reasons grouped by category (for example, slippage exceeded,
+  no route, insufficient balance).
+- **Pilot progress** — aggregate progress against the configured pilot targets
+  (for example, trades completed and settlements confirmed).
+
+### Measurable outcomes
+
+- Cooperative administrators can answer "how many trades completed and how did
+  settlements resolve in this window?" from a single view.
+- Failed settlements are attributable to a category so operations can act on
+  them.
+- Pilot progress is visible as aggregate counts against configured targets.
+
+### Privacy and data minimization
+
+- The dashboard returns **aggregates only** — counts, rates, and grouped
+  failure categories. It does not return farmer, buyer, or counterparty
+  personal data.
+- Records are referenced by internal identifiers where needed for drill-down
+  authorization, never by names, phone numbers, or account secrets.
+- Authorization is checked before any aggregation runs, and cooperative
+  scoping is applied in the query so unauthorized cooperatives are never
+  included in results.
+- No credentials, API keys, or tokens are surfaced in dashboard responses or
+  logs.
+
+### Validation scenarios
+
+Representative cases used to validate the dashboard:
+
+- **Successful trade lifecycle** — a trade that is funded, completed, and
+  settled appears in trade completion and settled settlement counts.
+- **Failed settlement** — a settlement that fails (for example, slippage
+  exceeded) is counted under failed settlements with the correct failure
+  category and is excluded from settled counts.
+- **Pending settlement** — a settlement still in progress is counted as
+  pending and not as settled or failed.
+- **Empty window** — a date range with no activity returns zeroed metrics
+  rather than an error.
+- **Authorization regression** — a caller without access to a cooperative
+  receives no data for that cooperative, preserving existing authorization
+  behavior.
+- **Privacy regression** — responses contain no personal data fields and no
+  secrets.
+
+### Operational configuration
+
+- The dashboard reuses existing cooperative authorization and domain helpers;
+  no new secrets or credentials are required.
+- Reporting windows and pilot targets are read from existing configuration so
+  operators can adjust them without code changes.
+- Failures are logged with identifiers and categories only, never with
+  personal data or secrets.
