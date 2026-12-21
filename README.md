@@ -295,7 +295,9 @@ When escalating, share only the trade identifier, the dispute state, and the evi
 - [Security Policy](./SECURITY.md) — privately report vulnerabilities through GitHub's private vulnerability reporting.
 - [Threat Model](./docs/threat-model.md) — reviewed quarterly and on trigger events; see §8 for cadence/ownership and `docs/threat-model-review-checklist.md` for the reviewer checklist.
 - [Secrets Policy & Rotation](./docs/secrets-policy.md) — secrets inventory (owner, location, max-age), rotation automation, and verification. Rotation reminders
-e window before deciding.
+- [Pilot Incident Communication Templates](./docs/pilot-incident-communication-templates.md) — severity/trigger levels, coordinator and participant responsibilities, completion criteria, and the pilot-ready checklist.
+- [Settlement Funnel Metric Definitions](./docs/settlement-funnel-metrics.md) — canonical definitions for trade and settlement funnel stages, inputs, and privacy-safe aggregation.
+- [Cohort Feedback Follow-Up Tracker](./docs/pilot-cohort-feedback-tracker.md) — how pilot feedback is captured, assigned, followed up, and closed out.
 
 ---
 
@@ -344,4 +346,59 @@ stale-issue policy before claiming or triaging an issue.
 - Fixes ship with regression tests covering the reported failure path before the advisory is published.
 
 See the mobile stack documentation for the list of supported offline-queueable actions.
+
+---
+
+## 🚨 Pilot Incident Communication Templates
+
+This section defines how pilot coordinators and participants communicate during an incident. It is documentation only and does not change application, contract, or configuration behavior. The templates themselves live in [`docs/pilot-incident-communication-templates.md`](./docs/pilot-incident-communication-templates.md).
+
+### Severity and trigger levels
+
+| Level | Trigger examples | Coordinator response |
+| --- | --- | --- |
+| **P1 — Critical** | Suspected loss of escrowed funds, wallet/key compromise, settlement transaction failing for all trades | Acknowledge within 1 hour; notify innov8 on-call immediately; update every 2 hours until resolved |
+| **P2 — High** | Single trade stuck in `Dispute`, evidence upload failing, repeated login failures for a cohort | Acknowledge within 4 business hours; update daily until resolved |
+| **P3 — Medium** | Incorrect status display, slow sync, non-blocking UI error | Acknowledge within 1 business day; update every 2 business days |
+| **P4 — Low** | Questions, documentation gaps, cosmetic issues | Acknowledge within 3 business days; fold into the cohort feedback tracker |
+
+### Coordinator responsibilities
+
+- **Triage:** classify the report using the levels above, record the trade identifier and current trade state, and confirm whether the issue is a known failure state (see the settlement failure states and mediator failure states above).
+- **Communication cadence:** send the first acknowledgement using the matching template, then send updates at the cadence for the level. Use the existing notification templates and delivery policy rather than writing ad-hoc messages; do not duplicate delivery logic.
+- **Escalation:** escalate P1 and P2 incidents to the innov8 team through the existing escalation path in the ownership map. Escalate disputes per the Mediator Decision-Making Guide. Follow the pilot feedback SLA helpers for response targets rather than restating them here.
+- **Closure:** close an incident only when the completion criteria below are met, then send the closure template and link the incident to the cohort feedback follow-up tracker.
+
+### Participant responsibilities
+
+- **Reporting:** report incidents through the agreed support channel with the trade identifier, the observed state, and the time it occurred.
+- **Evidence:** attach only what is needed to reproduce or decide the issue (for example, a screenshot or the IPFS evidence reference). Do not attach full personal contact details.
+- **Wallet safety:** never share recovery phrases, private keys, or wallet passwords with anyone, including innov8 staff. Support will never ask for them.
+- **Privacy:** follow the privacy expectations in the Mediator Decision-Making Guide and report suspected data exposure per [SECURITY.md](./SECURITY.md).
+
+Templates must never request secrets (recovery phrases, private keys, credentials) or unnecessary personal data. If a template appears to ask for them, stop and report it.
+
+### Completion criteria
+
+An incident is complete when all of the following hold:
+
+1. The root cause is identified or the incident is explicitly handed to the innov8 team with a tracking reference.
+2. Affected trades are back in a valid state, or the affected parties have been told what happens next.
+3. The closure message has been sent using the closure template.
+4. Any follow-up action is recorded in the cohort feedback follow-up tracker with an owner and due date.
+
+### Pilot-ready checklist
+
+- [ ] Coordinator can classify a report into P1–P4 using the table above.
+- [ ] Coordinator can send the acknowledgement, update, and closure templates through the existing notification delivery path.
+- [ ] Coordinator knows the escalation path for P1/P2 incidents and for disputes.
+- [ ] Participant knows what to include in a report and what never to share (recovery phrases, private keys, unnecessary personal data).
+- [ ] A representative scenario (for example, a stuck dispute or a failed settlement) has been walked through end to end and closed using the completion criteria.
+- [ ] Follow-up actions are tracked in the cohort feedback follow-up tracker.
+
+### Related pilot documentation
+
+- [Pilot Incident Communication Templates](./docs/pilot-incident-communication-templates.md) — the message templates and severity matrix.
+- [Settlement Funnel Metric Definitions](./docs/settlement-funnel-metrics.md) — how trade and settlement stages are defined and measured for pilot reporting.
+- [Cohort Feedback Follow-Up Tracker](./docs/pilot-cohort-feedback-tracker.md) — where feedback and incident follow-ups are assigned and closed.
 

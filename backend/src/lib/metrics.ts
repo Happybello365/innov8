@@ -791,3 +791,190 @@ export function __resetTradeExpiryMetricsForTests(): void {
   tradeExpiryTradesCounter = undefined;
   tradeExpiryDuration = undefined;
 }
+
+// ---------------------------------------------------------------------------
+// Settlement funnel metrics (#747)
+//
+// Settlement-stage view of the trade funnel, layered on top of the existing
+// `innov8_trades_total{event}` counter (see TradeFunnelEvent above) so the
+// funnel and settlement dashboards share one source of truth.
+//
+// Terminology (see docs/metrics/settlement-funnel.md):
+//   - settlement outcome: the terminal result of a funded trade —
+//     `released` (funds paid out to the seller) or `refunded` (funds returned
+//     to the buyer).
+//   - settlement failure: a funded trade that did not reach a terminal
+//     settlement outcome, labelled by a bounded failure reason.
+//   - settlement latency: milliseconds from FUNDED to the terminal outcome.
+//
+// Labels are deliberately bounded (outcome / reason / asset code only) and
+// never carry trade ids, wallet addresses, or any other personal data.
+// ---------------------------------------------------------------------------
+
+export type SettlementOutcome = "released" | "refunded";
+
+export type SettlementFailureReason =
+  | "payout_failed"
+  | "refund_failed"
+  | "rpc_error"
+  | "contract_panic"
+  | "xdr_invalid"
+  | "network_error"
+  | "timeout"
+  | "unknown";
+
+/** Injectable recorder for unit-testing settlement funnel metrics. */
+export interface SettlementFunnelMetricsRecorder {
+  recordSettlementOutcome(outcome: SettlementOutcome): void;
+  recordSettlementFailure(reason: SettlementFailureReason): void;
+  recordSettlementLatency(durationMs: number, outcome: SettlementOutcome): void;
+}
+
+let customSettlementRecorder: SettlementFunnelMetricsRecorder | null = null;
+
+export function __setSettlementFunnelRecorderForTests(
+  recorder: SettlementFunnelMetricsRecorder | null,
+): void {
+  customSettlementRecorder = recorder;
+}
+
+let settlementOutcomeCounter: Counter | undefined;
+let settlementFailureCounter: Counter | undefined;
+let settlementLatencyHistogram: Histogram | undefined;
+
+function getSettlementOutcomeCounter(): Counter {
+  if (!settlementOutcomeCounter) {
+    settlementOutcomeCounter = getMeter().createCounter(
+      "innov8_settlement_outcomes_total",
+      {
+        description:
+          "Terminal settlement outcomes for funded trades, labelled by outcome (released|refunded).",
+      },
+    );
+  }
+  return settlementOutcomeCounter;
+}
+
+function getSettlementFailureCounter(): Counter {
+  if (!settlementFailureCounter) {
+    settlementFailureCounter = getMeter().createCounter(
+      "innov8_settlement_failures_total",
+      {
+        description:
+          "Funded trades that failed to reach a terminal settlement outcome, labelled by bounded failure reason.",
+      },
+    );
+  }
+  return settlementFailureCounter;
+}
+
+function getSettlementLatencyHistogram(): Histogram {
+  if (!settlementLatencyHistogram) {
+    settlementLatencyHistogram = getMeter().createHistogram(
+      "innov8_settlement_latency_ms",
+      {
+        description:
+          "Time from escrow funded to terminal settlement outcome (released or refunded), in milliseconds.",
+        unit: "ms",
+        advice: {
+          explicitBucketBoundaries: [
+            1_000, 5_000, 15_000, 60_000, 300_000, 900_000, 3_600_000,
+          ],
+        },
+      },
+    );
+  }
+  return settlementLatencyHistogram;
+}
+
+/**
+ * Record a terminal settlement outcome for a funded trade.
+ *
+ * Also increments the shared `innov8_trades_total` funnel counter with the
+ * matching `released` / `refunded` event so the funnel and settlement views
+ * stay consistent. Callers that already emit the funnel event via
+ * `recordTradeFunnelEvent` should use `recordSettlementOutcomeOnly` to avoid
+ * double counting.
+ */
+export function recordSettlementOutcome(outcome: SettlementOutcome): void {
+  if (customSettlementRecorder) {
+    customSettlementRecorder.recordSettlementOutcome(outcome);
+    return;
+  }
+  getSettlementOutcomeCounter().add(1, { outcome });
+  recordTradeFunnelEvent(outcome);
+}
+
+/**
+ * Record a terminal settlement outcome without touching the shared funnel
+ * counter. Use when the caller has already emitted `innov8_trades_total`.
+ */
+export function recordSettlementOutcomeOnly(outcome: SettlementOutcome): void {
+  if (customSettlementRecorder) {
+    customSettlementRecorder.recordSettlementOutcome(outcome);
+    return;
+  }
+  getSettlementOutcomeCounter().add(1, { outcome });
+}
+
+/**
+ * Record a settlement failure for a funded trade. `reason` must be one of the
+ * bounded `SettlementFailureReason` values — never a raw error message.
+ */
+export function recordSettlementFailure(reason: SettlementFailureReason): void {
+  if (customSettlementRecorder) {
+    customSettlementRecorder.recordSettlementFailure(reason);
+    return;
+  }
+  getSettlementFailureCounter().add(1, { reason });
+}
+
+/**
+ * Record settlement latency (FUNDED → terminal outcome). Negative or
+ * non-finite durations are clamped to 0 so the histogram never reports a
+ * spurious negative latency.
+ */
+export function recordSettlementLatency(
+  durationMs: number,
+  outcome: SettlementOutcome,
+): void {
+  if (customSettlementRecorder) {
+    customSettlementRecorder.recordSettlementLatency(durationMs, outcome);
+    return;
+  }
+  const safeMs = Number.isFinite(durationMs) && durationMs > 0 ? durationMs : 0;
+  getSettlementLatencyHistogram().record(safeMs, { outcome });
+}
+
+/**
+ * Map an arbitrary settlement error to a bounded failure reason, reusing the
+ * Stellar submission error classifier so settlement failures are bucketed the
+ * same way as transaction submissions.
+ */
+export function classifySettlementFailure(error: unknown): SettlementFailureReason {
+  if (!(error instanceof Error)) {
+    return "unknown";
+  }
+  const message = error.message;
+  if (/timeout|timed out/i.test(message)) {
+    return "timeout";
+  }
+  if (/payout/i.test(message)) {
+    return "payout_failed";
+  }
+  if (/refund/i.test(message)) {
+    return "refund_failed";
+  }
+  const stellarOutcome = classifySubmissionError(error);
+  if (stellarOutcome === "success") {
+    return "unknown";
+  }
+  return stellarOutcome;
+}
+
+export function __resetSettlementFunnelMetricsForTests(): void {
+  customSettlementRecorder = null;
+  settlementOutcomeCounter = undefined;
+  settlementFailureCounter = undefined;
+  settlementLatencyHistogram = undefined;
+}

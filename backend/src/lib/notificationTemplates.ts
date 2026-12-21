@@ -34,6 +34,29 @@ export const NOTIFICATION_TEMPLATES: Readonly<Record<string, NotificationTemplat
     message: "{{amount}} has been released for trade {{tradeId}}.",
     variables: ["tradeId", "amount"],
   },
+  // Pilot incident communication templates (#745). Only non-sensitive
+  // references are accepted: never include secrets, credentials, or personal data.
+  pilot_incident_acknowledged: {
+    key: "pilot_incident_acknowledged",
+    title: "Pilot incident {{incidentRef}} acknowledged",
+    message:
+      "We have received your report for pilot incident {{incidentRef}}. Status: {{status}}. Next update by {{nextUpdateAt}}.",
+    variables: ["incidentRef", "status", "nextUpdateAt"],
+  },
+  pilot_incident_update: {
+    key: "pilot_incident_update",
+    title: "Update on pilot incident {{incidentRef}}",
+    message:
+      "Pilot incident {{incidentRef}} status is now {{status}}. Next update by {{nextUpdateAt}}.",
+    variables: ["incidentRef", "status", "nextUpdateAt"],
+  },
+  pilot_incident_resolved: {
+    key: "pilot_incident_resolved",
+    title: "Pilot incident {{incidentRef}} resolved",
+    message:
+      "Pilot incident {{incidentRef}} has been resolved. Status: {{status}}. No further updates are scheduled.",
+    variables: ["incidentRef", "status"],
+  },
 };
 
 const PLACEHOLDER = /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g;

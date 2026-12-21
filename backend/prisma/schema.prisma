@@ -822,9 +822,51 @@ model PilotFeedback {
 
   // Relations
   submitter User @relation(fields: [submittedBy], references: [walletAddress], onDelete: Cascade)
+  followUpActions PilotFeedbackFollowUpAction[]
 
   @@index([status, createdAt])
   @@index([submittedBy, createdAt])
+}
+
+/// Lifecycle of a follow-up action tracked against a pilot feedback item.
+/// OPEN → IN_PROGRESS → COMPLETED, or CANCELLED from any non-terminal state.
+enum PilotFollowUpActionStatus {
+  OPEN
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+/// PilotFeedbackFollowUpAction tracks the concrete follow-up work agreed for a
+/// pilot feedback item (#746). It records who owns the action by role (not by
+/// personal identity), what "done" means, and when it is due, so the pilot
+/// coordinator and participants share one tracker.
+///
+/// Privacy: no submitter PII or secrets are stored here — only the role label
+/// (e.g. "coordinator", "participant") and the action description.
+model PilotFeedbackFollowUpAction {
+  id                 Int                         @id @default(autoincrement())
+  feedbackId         Int
+  /// Short description of the follow-up action to take.
+  description        String                        @db.Text
+  /// Role responsible for the action (e.g. "coordinator", "participant").
+  ownerRole          String                        @db.VarChar(50)
+  status             PilotFollowUpActionStatus     @default(OPEN)
+  /// Optional deadline after which the action is considered overdue.
+  dueAt              DateTime?
+  /// Explicit definition of done; the workflow is complete when this is met.
+  completionCriteria String?                       @db.Text
+  /// Set when status transitions to COMPLETED.
+  completedAt        DateTime?
+  createdAt          DateTime                      @default(now())
+  updatedAt          DateTime                      @updatedAt
+
+  // Relations
+  feedback PilotFeedback @relation(fields: [feedbackId], references: [id], onDelete: Cascade)
+
+  @@index([feedbackId])
+  @@index([status])
+  @@index([feedbackId, status])
 }
 
 /// ReputationScoreSnapshot records a point-in-time snapshot of a user's trust score.
