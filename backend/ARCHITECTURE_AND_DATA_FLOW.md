@@ -137,6 +137,79 @@ persists state through the data layer. Smart contracts on-chain hold escrow
 state and are reconciled by backend jobs. See the sections below for the
 detailed flows.
 
+## Trade state empty-state guidance audit
+
+This audit defines the guidance shown to users when a trade has no data to
+display for its current lifecycle state, so empty screens explain what is
+happening and what to do next instead of appearing broken.
+
+### Intended users
+
+- **Farmers and sellers** — understand why a trade screen is empty (for
+  example, awaiting buyer funding) and what action, if any, is theirs.
+- **Buyers** — understand why a trade screen is empty (for example, awaiting
+  their funding or awaiting delivery confirmation) and what to do next.
+- **Cooperative coordinators** — see the same guidance when reviewing trades on
+  behalf of members, without exposing member personal data.
+- **Support / operations** — use the same state vocabulary when answering
+  questions about an empty trade screen.
+
+### Inputs
+
+- **Trade lifecycle state**: the persisted trade/escrow state already produced
+  by the service layer (for example, `created`, `funded`, `in_escrow`,
+  `delivered`, `released`, `disputed`, `cancelled`). Guidance is keyed off this
+  state rather than recomputed.
+- **Viewer role**: whether the viewer is the buyer, seller, or a cooperative
+  coordinator, used only to choose the appropriate next-step wording.
+- **Empty reason**: whether the list or detail is empty because no trades exist
+  yet, because the current state has no records to show, or because a filter
+  matched nothing.
+
+Only the trade ID, lifecycle state, and viewer role are used. Buyer/seller
+names, contact details, wallet secrets, and any other personal data are
+excluded from the guidance payload and from logs.
+
+### Measurable outcome
+
+- **Guidance coverage**: every trade lifecycle state has a defined empty-state
+  title, explanation, and next step, verified by a checklist over the state
+  list above.
+- **Terminology consistency**: empty-state copy uses the same trade and
+  settlement terms as the rest of the product (trade, escrow, funding,
+  delivery, release, dispute) with no synonyms introduced.
+- **Actionability**: each empty state names the responsible party and the next
+  step, or explicitly states that no action is required yet.
+
+### Validation scenarios
+
+Representative successful and failure cases to confirm the guidance behaves as
+intended:
+
+- **Successful — new trade**: a buyer with no trades yet sees guidance
+  explaining how a trade starts, not an error.
+- **Successful — awaiting funding**: a seller viewing a `created` trade sees
+  that the buyer must fund escrow and that no seller action is required yet.
+- **Successful — awaiting delivery**: a buyer viewing a `funded` trade sees the
+  delivery step and who performs it.
+- **Successful — coordinator view**: a cooperative coordinator sees the same
+  state guidance without member personal data.
+- **Failure — unknown state**: an unrecognized lifecycle state falls back to a
+  neutral message that does not leak internal identifiers or stack details.
+- **Failure — filtered empty**: a filter that matches no trades explains that
+  no trades match the filter and how to clear it, rather than implying no
+  trades exist.
+- **Regression — populated states**: trades with data continue to render their
+  normal views; empty-state guidance never replaces populated content.
+
+### Operational notes
+
+- Guidance is derived from the existing trade lifecycle state and viewer role;
+  no new persistence or configuration is required.
+- Copy changes are reviewed against the trade and settlement terminology used
+  elsewhere in the product, and must not include secrets or unnecessary
+  personal data.
+
 ## Dispute resolution duration report
 
 This report measures how long disputes take to resolve so operators and the
@@ -173,27 +246,5 @@ and any other personal data are excluded from the report output.
   window).
 - **Open dispute age**: elapsed time since `opened` for disputes that are not
   yet resolved, so aging cases are visible.
-- **Outcome breakdown**: counts of disputes by resolution outcome and by trade
-  lifecycle state, using the same terminology as the trade and settlement
-  flows above.
-
-### Validation scenarios
-
-- **Successful resolution**: a dispute opened and resolved within the window
-  contributes its duration to the median/p90 and to the matching outcome count.
-- **Still-open dispute**: an unresolved dispute contributes to open dispute age
-  and is excluded from resolution duration statistics.
-- **Cancelled dispute**: a cancelled dispute is counted under the `cancelled`
-  outcome and does not distort resolved-duration metrics.
-- **Empty window**: a reporting window with no disputes returns zero counts and
-  empty duration statistics rather than an error.
-- **Regression**: existing trade and settlement reporting behavior is unchanged;
-  the report only reads persisted dispute and trade state.
-
-### Operational configuration
-
-- The reporting window is supplied by the caller (start/end timestamps); no
-  secrets or credentials are required to run the report.
-- Report output is limited to IDs, timestamps, durations, and outcome/state
-  labels so it can be shared with the intended users without exposing personal
-  data.
+- **Outcome breakdown**: counts of disputes by resolution outcome for the
+  reporting window.
