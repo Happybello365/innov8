@@ -24,7 +24,7 @@ membership is maintained in the team directory referenced from the README.
 ### Escalation tiers
 
 1. **Primary owner** — first responder for questions, reviews, and incidents in
-their area. Reachable through the team channel listed in the README.
+   their area. Reachable through the team channel listed in the README.
 2. **Backup owner** — takes over when the primary is unavailable (time zones,
    leave, or incident overload).
 3. **Security / on-call escalation** — for suspected secret exposure, PII
@@ -136,3 +136,115 @@ are authenticated, validated, and then handled by the service layer, which
 persists state through the data layer. Smart contracts on-chain hold escrow
 state and are reconciled by backend jobs. See the sections below for the
 detailed flows.
+
+## Trade state empty-state guidance audit
+
+This audit defines the guidance shown to users when a trade has no data to
+display for its current lifecycle state, so empty screens explain what is
+happening and what to do next instead of appearing broken.
+
+### Intended users
+
+- **Farmers and sellers** — understand why a trade screen is empty (for
+  example, awaiting buyer funding) and what action, if any, is theirs.
+- **Buyers** — understand why a trade screen is empty (for example, awaiting
+  their funding or awaiting delivery confirmation) and what to do next.
+- **Cooperative coordinators** — see the same guidance when reviewing trades on
+  behalf of members, without exposing member personal data.
+- **Support / operations** — use the same state vocabulary when answering
+  questions about an empty trade screen.
+
+### Inputs
+
+- **Trade lifecycle state**: the persisted trade/escrow state already produced
+  by the service layer (for example, `created`, `funded`, `in_escrow`,
+  `delivered`, `released`, `disputed`, `cancelled`). Guidance is keyed off this
+  state rather than recomputed.
+- **Viewer role**: whether the viewer is the buyer, seller, or a cooperative
+  coordinator, used only to choose the appropriate next-step wording.
+- **Empty reason**: whether the list or detail is empty because no trades exist
+  yet, because the current state has no records to show, or because a filter
+  matched nothing.
+
+Only the trade ID, lifecycle state, and viewer role are used. Buyer/seller
+names, contact details, wallet secrets, and any other personal data are
+excluded from the guidance payload and from logs.
+
+### Measurable outcome
+
+- **Guidance coverage**: every trade lifecycle state has a defined empty-state
+  title, explanation, and next step, verified by a checklist over the state
+  list above.
+- **Terminology consistency**: empty-state copy uses the same trade and
+  settlement terms as the rest of the product (trade, escrow, funding,
+  delivery, release, dispute) with no synonyms introduced.
+- **Actionability**: each empty state names the responsible party and the next
+  step, or explicitly states that no action is required yet.
+
+### Validation scenarios
+
+Representative successful and failure cases to confirm the guidance behaves as
+intended:
+
+- **Successful — new trade**: a buyer with no trades yet sees guidance
+  explaining how a trade starts, not an error.
+- **Successful — awaiting funding**: a seller viewing a `created` trade sees
+  that the buyer must fund escrow and that no seller action is required yet.
+- **Successful — awaiting delivery**: a buyer viewing a `funded` trade sees the
+  delivery step and who performs it.
+- **Successful — coordinator view**: a cooperative coordinator sees the same
+  state guidance without member personal data.
+- **Failure — unknown state**: an unrecognized lifecycle state falls back to a
+  neutral message that does not leak internal identifiers or stack details.
+- **Failure — filtered empty**: a filter that matches no trades explains that
+  no trades match the filter and how to clear it, rather than implying no
+  trades exist.
+- **Regression — populated states**: trades with data continue to render their
+  normal views; empty-state guidance never replaces populated content.
+
+### Operational notes
+
+- Guidance is derived from the existing trade lifecycle state and viewer role;
+  no new persistence or configuration is required.
+- Copy changes are reviewed against the trade and settlement terminology used
+  elsewhere in the product, and must not include secrets or unnecessary
+  personal data.
+
+## Dispute resolution duration report
+
+This report measures how long disputes take to resolve so operators and the
+pilot team can track settlement outcomes and pilot progress without exposing
+personal data.
+
+### Intended users
+
+- **Operations / support leads** — monitor open disputes and identify cases
+  that are aging past the expected resolution window.
+- **Pilot / program managers** — report dispute resolution performance as part
+  of pilot progress.
+- **Data steward** — validate that the report uses consistent trade and
+  settlement terminology and contains no unnecessary personal data.
+
+### Inputs
+
+- **Dispute records**: dispute ID, associated trade/escrow ID, opened
+  timestamp, resolved timestamp, and resolution outcome (for example,
+  `resolved_for_buyer`, `resolved_for_seller`, `cancelled`).
+- **Trade and settlement state**: the trade lifecycle state and settlement
+  outcome already persisted by the service layer, reused rather than
+  recomputed.
+- **Reference window**: the reporting period (start and end timestamps) used to
+  select disputes.
+
+Only identifiers and timestamps are used. Buyer/seller names, contact details,
+and any other personal data are excluded from the report output.
+
+### Measurable outcome
+
+- **Resolution duration**: elapsed time from dispute `opened` to `resolved`,
+  reported in hours (and summarized as median and p90 for the reporting
+  window).
+- **Open dispute age**: elapsed time since `opened` for disputes that are not
+  yet resolved, so aging cases are visible.
+- **Outcome breakdown**: counts of disputes by resolution outcome for the
+  reporting window.
