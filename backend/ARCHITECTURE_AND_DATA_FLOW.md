@@ -24,7 +24,7 @@ membership is maintained in the team directory referenced from the README.
 ### Escalation tiers
 
 1. **Primary owner** — first responder for questions, reviews, and incidents in
-their area. Reachable through the team channel listed in the README.
+   their area. Reachable through the team channel listed in the README.
 2. **Backup owner** — takes over when the primary is unavailable (time zones,
    leave, or incident overload).
 3. **Security / on-call escalation** — for suspected secret exposure, PII
@@ -169,66 +169,74 @@ dashboard accepts:
 - **Cooperative identifier** — scopes every metric to a single cooperative.
 - **Date range** — inclusive start/end timestamps for the reporting window.
 - **Optional trade/settlement status filters** — narrow results to specific
-  lifecycle states (for example, completed, pending, failed).
-
-### Metrics and terminology
-
-Metrics use the same trade and settlement terminology as the rest of the
-platform:
-
-- **Trade completion** — count and rate of trades that reached a completed
-  state within the window, relative to trades started in the window.
-- **Settlement outcomes** — counts of settled, pending, and failed settlements,
-  with failure reasons grouped by category (for example, slippage exceeded,
-  no route, insufficient balance).
-- **Pilot progress** — aggregate progress against the configured pilot targets
-  (for example, trades completed and settlements confirmed).
+  lifecycle states (for example, completed, pending, or failed).
 
 ### Measurable outcomes
 
-- Cooperative administrators can answer "how many trades completed and how did
-  settlements resolve in this window?" from a single view.
-- Failed settlements are attributable to a category so operations can act on
-  them.
-- Pilot progress is visible as aggregate counts against configured targets.
+- **Trade completion rate** — completed trades divided by trades started in the
+  window, so stakeholders can see whether trades are closing.
+- **Settlement outcomes** — counts and proportions of settled, pending, and
+  failed settlements, so operations can spot bottlenecks.
+- **Pilot progress** — aggregate counts of participating trades and settled
+  volume against pilot targets.
 
-### Privacy and data minimization
+All metrics are aggregates; no individual farmer, buyer, or payment identifiers
+are returned.
 
-- The dashboard returns **aggregates only** — counts, rates, and grouped
-  failure categories. It does not return farmer, buyer, or counterparty
-  personal data.
-- Records are referenced by internal identifiers where needed for drill-down
-  authorization, never by names, phone numbers, or account secrets.
-- Authorization is checked before any aggregation runs, and cooperative
-  scoping is applied in the query so unauthorized cooperatives are never
-  included in results.
-- No credentials, API keys, or tokens are surfaced in dashboard responses or
-  logs.
+## Farmer payout time distribution report
 
-### Validation scenarios
+The farmer payout time distribution report measures how long it takes, from the
+moment a trade is completed, for the corresponding farmer payout to settle. It
+is a companion to the cooperative-level activity dashboard and reuses the same
+settlement records and domain rules.
 
-Representative cases used to validate the dashboard:
+### Intended users
 
-- **Successful trade lifecycle** — a trade that is funded, completed, and
-  settled appears in trade completion and settled settlement counts.
-- **Failed settlement** — a settlement that fails (for example, slippage
-  exceeded) is counted under failed settlements with the correct failure
-  category and is excluded from settled counts.
-- **Pending settlement** — a settlement still in progress is counted as
-  pending and not as settled or failed.
-- **Empty window** — a date range with no activity returns zeroed metrics
-  rather than an error.
-- **Authorization regression** — a caller without access to a cooperative
-  receives no data for that cooperative, preserving existing authorization
-  behavior.
-- **Privacy regression** — responses contain no personal data fields and no
-  secrets.
+- **Operations staff** — confirm that farmer payouts are settling within
+  expected timeframes and investigate slow or stuck payouts.
+- **Cooperative administrators** — understand payout timeliness for their
+  cooperative without seeing individual farmer records.
+- **Pilot stakeholders** — evaluate whether payout latency meets pilot goals.
 
-### Operational configuration
+### Inputs
 
-- The dashboard reuses existing cooperative authorization and domain helpers;
-  no new secrets or credentials are required.
-- Reporting windows and pilot targets are read from existing configuration so
-  operators can adjust them without code changes.
-- Failures are logged with identifiers and categories only, never with
-  personal data or secrets.
+- **Cooperative identifier** — scopes the report to a single cooperative.
+- **Date range** — inclusive start/end timestamps for the reporting window,
+  applied to the trade completion timestamp.
+- **Payout time buckets** — configurable intervals (for example, under 1 hour,
+  1–24 hours, 1–3 days, over 3 days) used to group payouts.
+
+Payout latency is computed from the existing trade completion timestamp and the
+settlement/payment record's settled timestamp, using the same settlement
+helpers as the dashboard. Payouts that have not settled are reported in a
+separate **pending** bucket rather than being dropped.
+
+### Measurable outcomes
+
+- **Distribution of payout latency** — counts and proportions of settled
+  payouts per time bucket, so operations can see the typical and tail latency.
+- **Pending payout count** — payouts still awaiting settlement in the window.
+- **Failed payout count** — payouts that failed settlement, so they can be
+  investigated.
+
+### Privacy and authorization
+
+The report is aggregate-only and cooperative-scoped. It reuses the existing
+cooperative membership authorization checks and never returns farmer names,
+contact details, wallet addresses, or other personal data. Secrets and payment
+credentials are never included in the report output.
+
+### Validation
+
+Representative scenarios to verify the report:
+
+- **Successful payout** — a completed trade whose payout settles within the
+  window is counted in the correct latency bucket.
+- **Pending payout** — a completed trade whose payout has not settled appears
+  in the pending bucket.
+- **Failed payout** — a payout that failed settlement is counted as failed and
+  excluded from the latency buckets.
+- **Out-of-window trade** — a trade completed outside the date range is
+  excluded.
+- **Unauthorized cooperative** — a caller without membership in the
+  cooperative receives no data for it.
