@@ -24,7 +24,7 @@ membership is maintained in the team directory referenced from the README.
 ### Escalation tiers
 
 1. **Primary owner** — first responder for questions, reviews, and incidents in
-their area. Reachable through the team channel listed in the README.
+   their area. Reachable through the team channel listed in the README.
 2. **Backup owner** — takes over when the primary is unavailable (time zones,
    leave, or incident overload).
 3. **Security / on-call escalation** — for suspected secret exposure, PII
@@ -136,3 +136,64 @@ are authenticated, validated, and then handled by the service layer, which
 persists state through the data layer. Smart contracts on-chain hold escrow
 state and are reconciled by backend jobs. See the sections below for the
 detailed flows.
+
+## Dispute resolution duration report
+
+This report measures how long disputes take to resolve so operators and the
+pilot team can track settlement outcomes and pilot progress without exposing
+personal data.
+
+### Intended users
+
+- **Operations / support leads** — monitor open disputes and identify cases
+  that are aging past the expected resolution window.
+- **Pilot / program managers** — report dispute resolution performance as part
+  of pilot progress.
+- **Data steward** — validate that the report uses consistent trade and
+  settlement terminology and contains no unnecessary personal data.
+
+### Inputs
+
+- **Dispute records**: dispute ID, associated trade/escrow ID, opened
+  timestamp, resolved timestamp, and resolution outcome (for example,
+  `resolved_for_buyer`, `resolved_for_seller`, `cancelled`).
+- **Trade and settlement state**: the trade lifecycle state and settlement
+  outcome already persisted by the service layer, reused rather than
+  recomputed.
+- **Reference window**: the reporting period (start and end timestamps) used to
+  select disputes.
+
+Only identifiers and timestamps are used. Buyer/seller names, contact details,
+and any other personal data are excluded from the report output.
+
+### Measurable outcome
+
+- **Resolution duration**: elapsed time from dispute `opened` to `resolved`,
+  reported in hours (and summarized as median and p90 for the reporting
+  window).
+- **Open dispute age**: elapsed time since `opened` for disputes that are not
+  yet resolved, so aging cases are visible.
+- **Outcome breakdown**: counts of disputes by resolution outcome and by trade
+  lifecycle state, using the same terminology as the trade and settlement
+  flows above.
+
+### Validation scenarios
+
+- **Successful resolution**: a dispute opened and resolved within the window
+  contributes its duration to the median/p90 and to the matching outcome count.
+- **Still-open dispute**: an unresolved dispute contributes to open dispute age
+  and is excluded from resolution duration statistics.
+- **Cancelled dispute**: a cancelled dispute is counted under the `cancelled`
+  outcome and does not distort resolved-duration metrics.
+- **Empty window**: a reporting window with no disputes returns zero counts and
+  empty duration statistics rather than an error.
+- **Regression**: existing trade and settlement reporting behavior is unchanged;
+  the report only reads persisted dispute and trade state.
+
+### Operational configuration
+
+- The reporting window is supplied by the caller (start/end timestamps); no
+  secrets or credentials are required to run the report.
+- Report output is limited to IDs, timestamps, durations, and outcome/state
+  labels so it can be shared with the intended users without exposing personal
+  data.
