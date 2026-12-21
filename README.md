@@ -1,7 +1,5 @@
 # innov8
 
-# innov8
-
 Agricultural escrow platform connecting smallholder farmers, buyers, and financiers through transparent, milestone-based settlement.
 
 ## Repository layout
@@ -128,12 +126,6 @@ Escalation tiers:
 2. **Backup / secondary** — takes over when the primary is unavailable.
 3. **Security / on-call** — escalate security-sensitive issues (key handling, authorization, contract upgrades) to the security lead, and production incidents to the platform on-call.
 
-- **Frontend Required Gate**: `npm ci`, `npm run lint`, `npm run build`, `npm test` in `frontend/`
-- **Backend Required Gate**: `npm ci`, `npm run build`, `npm test` in `backend/`
-- **Mobile Required Gate**: `npm ci`, `npm run type-check`, `npm run lint` in `mobile/`
-- **Contracts Required Gate**: `cargo test` in `contracts/amana_escrow/`
-
-Contact owners through the team's existing channels (issue tracker, team chat, and on-call rotation). Do not embed personal contact details, secrets, or PII 
 - **Frontend Required Gate**: `npm ci`, `npm run lint`, `npm run build`, `npm test` in `frontend/`
 - **Backend Required Gate**: `npm ci`, `npm run build`, `npm test` in `backend/`
 - **Mobile Required Gate**: `npm ci`, `npm run type-check`, `npm run lint` in `mobile/`
@@ -295,13 +287,6 @@ When escalating, share only the trade identifier, the dispute state, and the evi
 - [Security Policy](./SECURITY.md) — privately report vulnerabilities through GitHub's private vulnerability reporting.
 - [Threat Model](./docs/threat-model.md) — reviewed quarterly and on trigger events; see §8 for cadence/ownership and `docs/threat-model-review-checklist.md` for the reviewer checklist.
 - [Secrets Policy & Rotation](./docs/secrets-policy.md) — secrets inventory (owner, location, max-age), rotation automation, and verification. Rotation reminders
-e window before deciding.
-
----
-
-- [Security Policy](./SECURITY.md) — privately report vulnerabilities through GitHub's private vulnerability reporting.
-- [Threat Model](./docs/threat-model.md) — reviewed quarterly and on trigger events; see §8 for cadence/ownership and `docs/threat-model-review-checklist.md` for the reviewer checklist.
-- [Secrets Policy & Rotation](./docs/secrets-policy.md) — secrets inventory (owner, location, max-age), rotation automation, and verification. Rotation reminders
 
 ### Security Disclosure Triage SLA
 
@@ -345,3 +330,173 @@ stale-issue policy before claiming or triaging an issue.
 
 See the mobile stack documentation for the list of supported offline-queueable actions.
 
+---
+
+## 🧭 Pilot Workflows
+
+This section documents the four operational workflows that pilot cooperatives run during onboarding and throughout the pilot. They are documentation and operational guidance only: they do not change application, contract, or configuration behavior, and they reuse the existing wallet, privacy, and dispute-escalation safeguards described above (see [Pilot Cooperative Onboarding Guide](#-pilot-cooperative-onboarding-guide) and [Mediator Decision-Making Guide](#️-mediator-decision-making-guide)).
+
+### Shared safeguards (apply to every pilot workflow)
+
+- **Wallet safety:** Never request, record, or transmit recovery phrases, private keys, or wallet signing material. Workflows only ever reference a cooperative's **public** wallet address (already allowlisted per the onboarding guide).
+- **Data minimization:** Collect only the minimum non-secret fields listed for each workflow. Do not collect personal phone numbers, home addresses, government IDs, or financial account details in these records.
+- **Privacy:** Store workflow records in the pilot workspace visible only to the pilot coordinator and the innov8 team. Do not paste records into public channels or issues. Report suspected exposure per [SECURITY.md](./SECURITY.md).
+- **Dispute escalation:** Any dispute raised during a workflow follows the [Mediator Decision-Making Guide](#️-mediator-decision-making-guide) escalation path. Workflow records never replace the dispute process.
+- **Authorization:** Only users on the pilot coordinator allowlist (or the innov8 team) may create, edit, or acknowledge workflow records. Participants may only view and acknowledge records that concern them.
+
+### Operational configuration
+
+The pilot workflows are gated by the following configuration. Values are supplied via environment configuration or CI/deployment secrets — never committed to the repository.
+
+| Setting | Purpose | Notes |
+| --- | --- | --- |
+| `PILOT_WORKFLOWS_ENABLED` | Feature flag enabling the pilot workflow screens and endpoints | Default `false`; set `true` only in pilot environments |
+| `PILOT_COORDINATOR_ALLOWLIST` | Comma-separated list of coordinator account identifiers permitted to create/edit workflow records | Keep in private config; do not commit real identifiers |
+| `PILOT_MEDIATOR_ALLOWLIST` | Comma-separated list of mediator account identifiers permitted to view escalation contacts | Mirrors the existing mediator allowlist; keep in private config |
+| `PILOT_ESCALATION_CHANNEL` | Reference to the private escalation channel (e.g. a team-chat channel name) | Name only — never embed personal contact details or secrets |
+| `PILOT_SUPPORT_CONTACT_ROLE` | Role name used for support contact (e.g. `pilot-support`) | Resolved through the private team directory, not stored here |
+
+If `PILOT_WORKFLOWS_ENABLED` is `false`, the workflow screens are hidden and the endpoints return `404`; existing behavior is unchanged.
+
+---
+
+### 1. Participant consent collection workflow
+
+**Purpose:** Record that each participating cooperative member has acknowledged the pilot terms before trading.
+
+**Responsibilities**
+
+- **Coordinator:** Creates the consent record for each participant, confirms the participant has read the onboarding guide and wallet-safety rules, and records the participant's acknowledgement. The coordinator must not sign on a participant's behalf.
+- **Participant:** Reads the consent summary, confirms they understand the 1% fee, `Loss_Ratio` model, wallet-safety rules (never share recovery phrases), and privacy expectations, then acknowledges.
+
+**Minimal data collected**
+
+- Participant display name (as shown in the cooperative roster)
+- Cooperative public wallet address (already allowlisted)
+- Consent version identifier (e.g. the onboarding guide revision)
+- Acknowledgement timestamp and acknowledging account identifier
+
+No recovery phrases, private keys, phone numbers, or addresses are collected.
+
+**Completion point:** The workflow is complete when the consent record is **recorded by the coordinator and acknowledged by the participant**. A record with only one of the two is incomplete and the participant cannot be marked as consented.
+
+**Safeguards:** Wallet safety, data minimization, privacy, and dispute escalation follow the shared safeguards above. If a participant disputes the consent record, escalate per the Mediator guide rather than editing history.
+
+**Pilot-ready checklist**
+
+- [ ] `PILOT_WORKFLOWS_ENABLED=true` in the pilot environment
+- [ ] Coordinator is on `PILOT_COORDINATOR_ALLOWLIST`
+- [ ] Consent version identifier matches the current onboarding guide revision
+- [ ] Representative participant completes record → acknowledgement end to end
+- [ ] Record contains no secrets or unnecessary personal data
+- [ ] Non-allowlisted users cannot create or edit consent records
+
+---
+
+### 2. Pilot coordinator handover checklist
+
+**Purpose:** Transfer pilot coordinator responsibilities from an outgoing coordinator to an incoming coordinator without losing operational continuity.
+
+**Responsibilities**
+
+- **Outgoing coordinator:** Completes the handover checklist, confirms which responsibilities are being transferred (consent records, payout confirmations, escalation contacts, support contact), and acknowledges the transfer.
+- **Incoming coordinator:** Reviews the checklist, confirms access to the pilot workspace and allowlist membership, and acknowledges acceptance.
+- **innov8 team:** Updates `PILOT_COORDINATOR_ALLOWLIST` to add the incoming coordinator and remove the outgoing one once the handover is acknowledged.
+
+**Minimal data collected**
+
+- Outgoing and incoming coordinator account identifiers (role-based, not personal contact details)
+- Checklist item acknowledgements with timestamps
+- Handover completion timestamp
+
+**Completion point:** The workflow is complete when **all checklist items are acknowledged by both coordinators** and the allowlist has been updated. Partial acknowledgement leaves the handover open.
+
+**Audit trail:** Each checklist item records who acknowledged it and when. The audit trail is retained in the pilot workspace and is visible to the innov8 team; it must not contain secrets or personal contact details.
+
+**Safeguards:** Wallet safety, data minimization, privacy, and dispute escalation follow the shared safeguards above. Handover never transfers wallet recovery material — only role access.
+
+**Pilot-ready checklist**
+
+- [ ] Outgoing and incoming coordinators identified by account identifier
+- [ ] All checklist items acknowledged by both parties
+- [ ] `PILOT_COORDINATOR_ALLOWLIST` updated (incoming added, outgoing removed)
+- [ ] Audit trail shows acknowledger and timestamp for every item
+- [ ] No secrets or personal contact details in the handover record
+
+---
+
+### 3. Dispute escalation contact workflow
+
+**Purpose:** Ensure every cooperative has a named, non-secret escalation path for disputes before trading begins.
+
+**Responsibilities**
+
+- **Coordinator:** Records the cooperative's escalation contacts as **role references** (for example, `pilot-support`, `cooperative-lead`) and confirms the escalation path (coordinator → innov8 support → mediator → security lead).
+- **innov8 team / mediator:** Acknowledges the recorded escalation path and confirms it aligns with the [Mediator Decision-Making Guide](#️-mediator-decision-making-guide) escalation rules.
+
+**Minimal data collected**
+
+- Role references for escalation contacts (resolved through the private team directory)
+- Reference to `PILOT_ESCALATION_CHANNEL` (channel name only)
+- Acknowledgement timestamp and acknowledging account identifier
+
+Do **not** record personal phone numbers, email addresses, recovery phrases, or private keys. Contact details live in the private team directory, not in this repository or workflow record.
+
+**Completion point:** The workflow is complete when **escalation contacts are recorded by the coordinator and acknowledged by the innov8 team/mediator**. Until acknowledged, the cooperative's escalation path is considered unconfirmed.
+
+**Escalation path:** Coordinator → innov8 pilot support (`PILOT_SUPPORT_CONTACT_ROLE`) → assigned mediator (from `PILOT_MEDIATOR_ALLOWLIST`) → security lead / platform on-call per the [Architecture ownership map](#architecture-ownership-map). Disputes themselves always follow the Mediator guide; this workflow only records who to contact.
+
+**Safeguards:** Wallet safety, data minimization, privacy, and dispute escalation follow the shared safeguards above. Escalation messages share only trade identifier, dispute state, and evidence references.
+
+**Pilot-ready checklist**
+
+- [ ] Coordinator records role-based escalation contacts (no personal contact details)
+- [ ] `PILOT_ESCALATION_CHANNEL` and `PILOT_SUPPORT_CONTACT_ROLE` configured
+- [ ] innov8 team/mediator acknowledges the escalation path
+- [ ] Escalation path matches the Mediator guide tiers
+- [ ] Record contains no secrets or unnecessary personal data
+
+---
+
+### 4. Cooperative payout confirmation survey
+
+**Purpose:** Confirm that a cooperative received and reconciled a settlement payout, closing the loop on the escrow lifecycle.
+
+**Responsibilities**
+
+- **Coordinator:** Confirms the payout was received by the cooperative's allowlisted public wallet, reconciles the amount against the settlement breakdown (delivered value, loss, fee, farmer payout, buyer refund), and records the confirmation.
+- **Participant (farmer/buyer):** Confirms their portion of the payout matches expectations and acknowledges the confirmation.
+
+**Minimal data collected**
+
+- Trade identifier
+- Cooperative public wallet address (already allowlisted)
+- Confirmation outcome (received / discrepancy noted)
+- Optional free-text note (must not contain secrets or personal data)
+- Acknowledgement timestamp and acknowledging account identifier
+
+No recovery phrases, private keys, or bank account details are collected.
+
+**Completion point:** The workflow is complete when the **payout confirmation is recorded by the coordinator and acknowledged by the participant**. If a discrepancy is noted, the workflow does not close — escalate per the Mediator guide.
+
+**Safeguards:** Wallet safety, data minimization, privacy, and dispute escalation follow the shared safeguards above. A discrepancy is treated as a potential dispute and escalated; the survey never alters settlement amounts or retries transactions.
+
+**Pilot-ready checklist**
+
+- [ ] Trade identifier and allowlisted public wallet address recorded
+- [ ] Confirmation outcome recorded by coordinator
+- [ ] Participant acknowledgement recorded
+- [ ] Discrepancy path routes to the Mediator guide escalation, not a retry
+- [ ] Record contains no secrets or unnecessary personal data
+
+---
+
+### Pilot workflow regression coverage
+
+Changes to these workflows must keep existing behavior intact. Regression checks to run before a pilot release:
+
+- With `PILOT_WORKFLOWS_ENABLED=false`, workflow screens are hidden and endpoints return `404`.
+- Non-allowlisted users cannot create, edit, or acknowledge workflow records.
+- Workflow records reject any field that looks like a recovery phrase, private key, or personal contact detail.
+- Dispute escalation from any workflow routes to the Mediator guide path and does not bypass it.
+- Settlement math and failure states (see [Failure states summary](#5-failure-states-summary)) are unchanged by workflow records.
