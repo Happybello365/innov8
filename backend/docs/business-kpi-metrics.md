@@ -1,6 +1,8 @@
 # Business KPI Metrics Catalog
 
 > Addresses issue #232 — product funnel analytics instrumentation.
+> Addresses issue #749 — cooperative-level activity dashboard.
+> Addresses issue #750 — farmer payout time distribution report.
 
 ## Overview
 
@@ -115,6 +117,150 @@ detections.
 
 ---
 
+## Cooperative-Level Activity Dashboard
+
+> Addresses issue #749 — cooperative-level activity dashboard.
+
+### Intended users
+
+- **Cooperative administrators** — monitor trade completion, settlement
+  outcomes, and pilot progress for their cooperative.
+- **Operations / support staff** — spot stalled trades and dispute spikes
+  early.
+- **Programme leads** — track pilot progress against measurable outcomes.
+
+### Inputs
+
+All inputs come from the existing low-cardinality metrics above. No new
+per-entity labels are introduced; cooperative scoping is applied at query time
+via the cooperative identifier already present in structured logs and the
+`cooperative_id` dimension exposed by the metrics pipeline. Never add
+`tradeId`, `buyerAddress`, or any personal identifier as a label.
+
+| Input metric | Purpose |
+|---|---|
+| `amana_trades_total{event}` | Trade lifecycle counts (created, funded, delivered, released, disputed, expired) |
+| `amana_trade_time_to_fund_ms` | Funding latency |
+| `amana_trade_time_to_release_ms{outcome}` | Settlement speed by outcome |
+| `amana_trade_gmv_usdc_cents{outcome}` | Trade volume in USDC cents |
+| `amana_dispute_rate_anomalies_total{outcome}` | Dispute detection events |
+
+### Measurable outcomes
+
+- **Trade completion rate**: `released / created` over the reporting window.
+- **Settlement outcome split**: `released` vs `refunded` counts and GMV.
+- **Dispute rate**: `disputed / funded` (see recording rule above).
+- **Pilot progress**: cumulative `released` count and GMV per cooperative.
+- **Funding latency**: p95 of `amana_trade_time_to_fund_ms`.
+
+### Example queries
+
+```promql
+# Trade completion rate for a cooperative over 24h
+sum(increase(amana_trades_total{event="released",cooperative_id="<coop>"}[24h]))
+/
+sum(increase(amana_trades_total{event="created",cooperative_id="<coop>"}[24h]))
+
+# Settlement outcome split (counts)
+sum by (outcome) (increase(amana_trade_time_to_release_ms_count{cooperative_id="<coop>"}[24h]))
+
+# Released GMV in USD
+sum(increase(amana_trade_gmv_usdc_cents_sum{outcome="released",cooperative_id="<coop>"}[24h])) / 100
+```
+
+### Privacy and authorization
+
+- Dashboard access is restricted to authenticated cooperative administrators
+  and operations staff; authorization is enforced by the existing role checks.
+- Only aggregate, low-cardinality metrics are exposed — no buyer/seller
+  addresses, trade IDs, or personal data appear in labels or panels.
+- Entity-level detail remains in structured logs with existing access controls.
+
+### Validation scenarios
+
+- **Successful trade**: `created → funded → delivered → released` increments
+  the expected counters and GMV.
+- **Expired trade**: `created → expired` increments `expired` and refund
+  outcome without inflating released GMV.
+- **Disputed trade**: `funded → disputed` raises the dispute rate and anomaly
+  counter.
+- **Regression**: cooperative scoping does not alter global metric values.
+
+---
+
+## Farmer Payout Time Distribution Report
+
+> Addresses issue #750 — farmer payout time distribution report.
+
+### Intended users
+
+- **Cooperative administrators** — understand how long farmers wait between
+  delivery confirmation and receiving settlement, and whether payouts are
+  timely.
+- **Operations / support staff** — identify slow or stalled payouts to
+  intervene before they become disputes.
+- **Programme leads** — report payout timeliness as a pilot outcome.
+
+### Inputs
+
+Reuses the existing settlement histogram — no new metric or label is
+introduced. The report is derived from `amana_trade_time_to_release_ms`
+filtered to the `released` outcome (funds released to the farmer/seller),
+scoped by `cooperative_id` at query time. Payout time is measured from
+`FUNDED` to `released`, consistent with the settlement terminology used
+throughout this catalog.
+
+| Input metric | Purpose |
+|---|---|
+| `amana_trade_time_to_release_ms{outcome="released"}` | Distribution of farmer payout latency |
+| `amana_trades_total{event="released"}` | Payout count for the reporting window |
+| `amana_trade_gmv_usdc_cents{outcome="released"}` | Payout volume in USDC cents |
+
+### Measurable outcome
+
+- **Payout time distribution**: p50 / p90 / p95 of
+  `amana_trade_time_to_release_ms{outcome="released"}` per cooperative.
+- **Timeliness rate**: share of released payouts completing within the
+  suggested SLO (p95 < 24 hours).
+- **Payout volume**: released count and GMV alongside the distribution so
+  latency is read in context.
+
+### Example queries
+
+```promql
+# Payout time percentiles for a cooperative over 24h
+histogram_quantile(0.50, sum by (le) (rate(amana_trade_time_to_release_ms_bucket{outcome="released",cooperative_id="<coop>"}[24h])))
+histogram_quantile(0.95, sum by (le) (rate(amana_trade_time_to_release_ms_bucket{outcome="released",cooperative_id="<coop>"}[24h])))
+
+# Share of payouts released within 24h (86_400_000 ms)
+sum(rate(amana_trade_time_to_release_ms_bucket{outcome="released",cooperative_id="<coop>",le="86400000"}[24h]))
+/
+sum(rate(amana_trade_time_to_release_ms_count{outcome="released",cooperative_id="<coop>"}[24h]))
+```
+
+### Privacy and authorization
+
+- Access is restricted to authenticated cooperative administrators and
+  operations staff via the existing role checks.
+- Only aggregate histogram buckets are exposed — no farmer identity, wallet
+  address, trade ID, or personal data appears in labels or panels.
+- Per-farmer payout detail remains in structured logs under existing access
+  controls.
+
+### Validation scenarios
+
+- **Successful payout**: `funded → delivered → released` records a sample in
+  `amana_trade_time_to_release_ms{outcome="released"}` and increments the
+  released count and GMV.
+- **Refunded trade**: `outcome="refunded"` samples are excluded from the
+  farmer payout distribution and do not inflate payout timeliness.
+- **Disputed trade**: `funded → disputed` does not record a released payout
+  sample until settlement resolves.
+- **Regression**: filtering to `outcome="released"` leaves the combined
+  settlement histogram and global metric values unchanged.
+
+---
+
 ## Cardinality Notes
 
 All labels are **low-cardinality by design** — `event` has 8 fixed values,
@@ -138,97 +284,4 @@ logs instead.
 - Fee basis points (`bps`) are applied as `amount * bps / 10_000`.
 - Rounding is **half-up** on the fee, then the remainder goes to the
   counterparty so the split always sums back to the original amount.
-- A **loss** is any shortfall between the escrowed amount and the amount
-  actually recoverable (partial delivery, dispute split, or expiry refund).
-
-### Example 1 — Loss ratio on a partial delivery
-
-Escrow of **1 000.00 USDC** (`100000` cents). Seller delivers only 60% of the
-agreed quantity; the buyer accepts the partial delivery.
-
-| Step | Computation | Cents |
-|---|---|---|
-| Escrowed | — | `100000` |
-| Delivered value (60%) | `100000 * 6000 / 10000` | `60000` |
-| Loss (undelivered) | `100000 - 60000` | `40000` |
-| Loss ratio | `40000 / 100000` | `0.40` (40%) |
-
-Loss ratio is reported as a fraction of escrow, so it maps directly onto the
-`amana_trade_gmv_usdc_cents` histogram (loss = escrow − released value).
-
-### Example 2 — Fee rounding (half-up)
-
-Platform fee of **250 bps (2.5%)** on a released amount of `33333` cents.
-
-| Step | Computation | Cents |
-|---|---|---|
-| Raw fee | `33333 * 250 / 10000` = `833.325` | — |
-| Rounded fee (half-up) | `round(833.325)` | `833` |
-| Seller payout | `33333 - 833` | `32500` |
-
-Edge case: when the raw fee lands exactly on `.5` (e.g. `amount = 200`,
-`bps = 250` → `5.0`), half-up rounds **up** to `5`. The seller payout is
-`amount - fee`, so the split always reconciles to the escrowed total — never
-emit a fee that exceeds the amount.
-
-### Example 3 — Dispute split with fees
-
-Escrow `50000` cents, dispute resolved **70% buyer / 30% seller**. A 250 bps
-fee applies only to the seller's released portion.
-
-| Step | Computation | Cents |
-|---|---|---|
-| Buyer refund (70%) | `50000 * 7000 / 10000` | `35000` |
-| Seller gross (30%) | `50000 - 35000` | `15000` |
-| Fee on seller gross | `round(15000 * 250 / 10000)` = `round(375)` | `375` |
-| Seller net | `15000 - 375` | `14625` |
-| Total out | `35000 + 14625 + 375` | `50000` ✓ |
-
-### Example 4 — Expiry refund (full loss to seller)
-
-Escrow `80000` cents expires before delivery. Buyer is refunded in full; the
-seller receives nothing and no fee is charged.
-
-| Step | Computation | Cents |
-|---|---|---|
-| Buyer refund | `80000` | `80000` |
-| Seller payout | — | `0` |
-| Fee | — | `0` |
-| Loss ratio (seller) | `80000 / 80000` | `1.00` (100%) |
-
-This is recorded under `amana_trade_time_to_release_ms{outcome="refunded"}`
-and `amana_trades_total{event="expired"}`.
-
-### Failure states to handle
-
-- **Zero / negative amount** — reject before any fee math; never divide by a
-  zero escrow when computing loss ratio.
-- **`bps` out of range** — clamp or reject `bps > 10000` so the fee can never
-  exceed the amount.
-- **Rounding drift** — always derive the counterparty share as
-  `amount - fee` (not an independent rounded value) so the split sums exactly.
-- **Partial delivery below threshold** — if delivered value is `0`, treat as a
-  full loss and route to the expiry/dispute path rather than releasing funds.
-
----
-
-## Verifying metrics in staging
-
-1. Start the backend with `PROMETHEUS_PORT=9464`.
-2. `curl http://localhost:9464/metrics | grep amana_trades`
-3. Create, fund, and release a trade through the API.
-4. Re-curl; counters should have incremented.
-
-For the time-based histograms, look for `amana_trade_time_to_fund_ms_bucket`
-and `amana_trade_time_to_release_ms_bucket` lines.
-
----
-
-## Implementation files
-
-| File | Role |
-|---|---|
-| `src/lib/metrics.ts` | Metric definitions and `record*` functions |
-| `src/services/eventHandlers.ts` | Wires funnel counters + GMV to on-chain events |
-| `src/services/trade.service.ts` | Wires `created` counter to DB-side creation |
-| `src/services/tradeExpiry.service.ts` | Wires `expired` counter to the sweeper |
+- A **loss** is any shortfall between the escrowed amount and the am

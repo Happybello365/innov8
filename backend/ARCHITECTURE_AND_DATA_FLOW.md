@@ -24,7 +24,7 @@ membership is maintained in the team directory referenced from the README.
 ### Escalation tiers
 
 1. **Primary owner** — first responder for questions, reviews, and incidents in
-their area. Reachable through the team channel listed in the README.
+   their area. Reachable through the team channel listed in the README.
 2. **Backup owner** — takes over when the primary is unavailable (time zones,
    leave, or incident overload).
 3. **Security / on-call escalation** — for suspected secret exposure, PII
@@ -136,3 +136,107 @@ are authenticated, validated, and then handled by the service layer, which
 persists state through the data layer. Smart contracts on-chain hold escrow
 state and are reconciled by backend jobs. See the sections below for the
 detailed flows.
+
+## Cooperative-level activity dashboard
+
+The cooperative-level activity dashboard gives cooperative administrators and
+operations staff a trustworthy, aggregate view of trade completion, settlement
+outcomes, and pilot progress for their cooperative. It is intentionally
+cooperative-scoped: a viewer only sees activity for the cooperative(s) they are
+authorized to administer, and the dashboard never exposes secrets or
+unnecessary personal data.
+
+### Intended users
+
+- **Cooperative administrators** — monitor trade completion and settlement
+  outcomes for their cooperative and track pilot progress.
+- **Operations staff** — investigate failed or pending settlements and confirm
+  that payouts are progressing.
+- **Pilot stakeholders** — review aggregate pilot progress without needing
+  access to individual farmer or buyer records.
+
+Access is enforced by the existing authorization rules: the dashboard reuses
+the same cooperative membership checks as the rest of the API and returns only
+aggregates for cooperatives the caller is permitted to view.
+
+### Inputs
+
+All inputs are derived from existing persisted records (orders, escrow state,
+settlement/payment records, and pilot configuration) using the existing domain
+rules and helpers rather than duplicating trade or settlement logic. The
+dashboard accepts:
+
+- **Cooperative identifier** — scopes every metric to a single cooperative.
+- **Date range** — inclusive start/end timestamps for the reporting window.
+- **Optional trade/settlement status filters** — narrow results to specific
+  lifecycle states (for example, completed, pending, or failed).
+
+### Measurable outcomes
+
+- **Trade completion rate** — completed trades divided by trades started in the
+  window, so stakeholders can see whether trades are closing.
+- **Settlement outcomes** — counts and proportions of settled, pending, and
+  failed settlements, so operations can spot bottlenecks.
+- **Pilot progress** — aggregate counts of participating trades and settled
+  volume against pilot targets.
+
+All metrics are aggregates; no individual farmer, buyer, or payment identifiers
+are returned.
+
+## Farmer payout time distribution report
+
+The farmer payout time distribution report measures how long it takes, from the
+moment a trade is completed, for the corresponding farmer payout to settle. It
+is a companion to the cooperative-level activity dashboard and reuses the same
+settlement records and domain rules.
+
+### Intended users
+
+- **Operations staff** — confirm that farmer payouts are settling within
+  expected timeframes and investigate slow or stuck payouts.
+- **Cooperative administrators** — understand payout timeliness for their
+  cooperative without seeing individual farmer records.
+- **Pilot stakeholders** — evaluate whether payout latency meets pilot goals.
+
+### Inputs
+
+- **Cooperative identifier** — scopes the report to a single cooperative.
+- **Date range** — inclusive start/end timestamps for the reporting window,
+  applied to the trade completion timestamp.
+- **Payout time buckets** — configurable intervals (for example, under 1 hour,
+  1–24 hours, 1–3 days, over 3 days) used to group payouts.
+
+Payout latency is computed from the existing trade completion timestamp and the
+settlement/payment record's settled timestamp, using the same settlement
+helpers as the dashboard. Payouts that have not settled are reported in a
+separate **pending** bucket rather than being dropped.
+
+### Measurable outcomes
+
+- **Distribution of payout latency** — counts and proportions of settled
+  payouts per time bucket, so operations can see the typical and tail latency.
+- **Pending payout count** — payouts still awaiting settlement in the window.
+- **Failed payout count** — payouts that failed settlement, so they can be
+  investigated.
+
+### Privacy and authorization
+
+The report is aggregate-only and cooperative-scoped. It reuses the existing
+cooperative membership authorization checks and never returns farmer names,
+contact details, wallet addresses, or other personal data. Secrets and payment
+credentials are never included in the report output.
+
+### Validation
+
+Representative scenarios to verify the report:
+
+- **Successful payout** — a completed trade whose payout settles within the
+  window is counted in the correct latency bucket.
+- **Pending payout** — a completed trade whose payout has not settled appears
+  in the pending bucket.
+- **Failed payout** — a payout that failed settlement is counted as failed and
+  excluded from the latency buckets.
+- **Out-of-window trade** — a trade completed outside the date range is
+  excluded.
+- **Unauthorized cooperative** — a caller without membership in the
+  cooperative receives no data for it.
