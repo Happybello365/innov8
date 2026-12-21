@@ -136,3 +136,84 @@ are authenticated, validated, and then handled by the service layer, which
 persists state through the data layer. Smart contracts on-chain hold escrow
 state and are reconciled by backend jobs. See the sections below for the
 detailed flows.
+
+## Trade completion event taxonomy
+
+Trade completion events are the canonical, privacy-safe record of how a trade
+moves through its lifecycle. They power operational dashboards, settlement
+reconciliation, and pilot progress reporting without exposing secrets or
+unnecessary personal data.
+
+### Intended users
+
+- **Operators and support** — triage stuck or failed trades and confirm
+  settlement outcomes.
+- **Data / analytics** — measure trade completion rates, settlement latency, and
+  pilot progress.
+- **Backend and contracts engineers** — reconcile on-chain escrow state with
+  backend records.
+
+### Inputs
+
+Each event is derived from existing domain records rather than duplicated
+business logic: the trade/order record, the escrow state, the payment intent
+and its reconciliation result, and the Stellar transaction outcome. Events
+reference resources by **opaque ID** (trade ID, escrow ID, transaction hash)
+and never include buyer/seller names, contact details, wallet secrets, or
+signing keys.
+
+### Event taxonomy
+
+Events use consistent trade and settlement terminology. Every event carries a
+`trade_id`, an `event_type`, a `timestamp`, and a `settlement_outcome` where
+applicable.
+
+| Event type | Meaning | Settlement outcome |
+| --- | --- | --- |
+| `trade.created` | Trade record created and awaiting funding. | `pending` |
+| `trade.funded` | Buyer funds the escrow (path payment submitted). | `pending` |
+| `trade.funded_confirmed` | Escrow funding confirmed on-chain. | `settled` |
+| `trade.delivered` | Seller marks the trade delivered. | `pending` |
+| `trade.completed` | Buyer confirms completion; escrow release initiated. | `pending` |
+| `trade.settled` | Escrow released and payout reconciled. | `settled` |
+| `trade.cancelled` | Trade cancelled before settlement. | `cancelled` |
+| `trade.failed` | Trade failed (e.g. funding or settlement error). | `failed` |
+| `trade.disputed` | Trade moved to dispute resolution. | `disputed` |
+
+`settlement_outcome` is one of `pending`, `settled`, `cancelled`, `failed`, or
+`disputed`, and is the single field used to compute completion and pilot
+progress metrics.
+
+### Measurable outcome
+
+- **Trade completion rate** — `trade.settled` divided by `trade.created` over a
+  period.
+- **Settlement latency** — time between `trade.completed` and `trade.settled`.
+- **Failure breakdown** — counts of `trade.failed` and `trade.disputed` by
+  reason code, used to prioritise fixes.
+- **Pilot progress** — cumulative `trade.settled` count against the pilot target.
+
+### Validation scenarios
+
+Representative lifecycle cases used to validate the taxonomy:
+
+- **Successful trade**: `trade.created` → `trade.funded` →
+  `trade.funded_confirmed` → `trade.delivered` → `trade.completed` →
+  `trade.settled` (final outcome `settled`).
+- **Funding failure**: `trade.created` → `trade.funded` → `trade.failed`
+  (final outcome `failed`, reason recorded without PII).
+- **Cancelled before funding**: `trade.created` → `trade.cancelled` (final
+  outcome `cancelled`).
+- **Disputed trade**: `trade.created` → … → `trade.completed` →
+  `trade.disputed` (final outcome `disputed`).
+
+Regression coverage must confirm that existing trade and escrow behavior is
+unchanged and that no event payload contains secrets or personal data.
+
+### Operational configuration
+
+Event emission is controlled by the existing trade/escrow configuration; no
+new secrets are required. Operators can enable or disable emission per
+environment through the standard backend configuration, and events are written
+to the same persistence layer used for reconciliation so they can be audited
+without exposing sensitive data.

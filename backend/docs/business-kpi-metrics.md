@@ -1,6 +1,7 @@
 # Business KPI Metrics Catalog
 
 > Addresses issue #232 — product funnel analytics instrumentation.
+> Addresses issue #748 — trade completion event taxonomy.
 
 ## Overview
 
@@ -12,6 +13,88 @@ The backend exposes two classes of metrics via the OTel → Prometheus pipeline
 2. **Product-funnel / KPI metrics** (this document) — cardinality-safe counters
    and histograms covering the escrow trade lifecycle so leadership, on-call,
    and roadmap decisions have quantitative product health visibility.
+
+---
+
+## Trade Completion Event Taxonomy
+
+> Addresses issue #748. This taxonomy is the single source of truth for how
+trade completion and settlement outcomes are named and measured.
+
+### Intended users
+
+- **Product / pilot leads** — track pilot progress and completion rates.
+- **On-call / SRE** — detect dispute spikes and settlement regressions.
+- **Finance / ops** — reconcile released vs. refunded value.
+
+### Inputs
+
+- On-chain escrow events (`TradeCreated`, `TradeFunded`, `DeliveryConfirmed`,
+  `FundsReleased`, `DisputeInitiated`, refund confirmations) consumed by
+  `eventHandlers.ts`.
+- Backend lifecycle transitions (`TradeService.createPendingTrade()`,
+  `TradeExpiryService.sweepExpiredTrades()`).
+- Amounts expressed as integer **USDC cents** (1 USDC = 100 cents).
+
+### Measurable outcome
+
+A trustworthy, low-cardinality measure of **trade completion** (released vs.
+refunded) and **settlement outcome** (happy path vs. dispute/expiry) that
+supports pilot-progress reporting without exposing personal data.
+
+### Canonical terminology
+
+| Term | Definition |
+|---|---|
+| **Trade** | An escrow agreement between buyer and seller. |
+| **Completion** | A trade reaching a terminal settlement state (`released` or `refunded`). |
+| **Settlement outcome** | The terminal resolution: `released` (happy path) or `refunded` (expiry/dispute for buyer). |
+| **Dispute** | A funded trade escalated for resolution before settlement. |
+| **Expiry** | A trade that reached its deadline before delivery and was swept. |
+
+Use these terms consistently across metrics, logs, and dashboards. Never emit
+`tradeId`, buyer/seller addresses, or any PII as metric labels — keep
+entity-level detail in structured logs only.
+
+### Completion event mapping
+
+| Lifecycle event | Metric | Terminal? |
+|---|---|---|
+| `created` | `amana_trades_total{event="created"}` | No |
+| `funded` | `amana_trades_total{event="funded"}` | No |
+| `delivered` | `amana_trades_total{event="delivered"}` | No |
+| `released` | `amana_trades_total{event="released"}` + `amana_trade_time_to_release_ms{outcome="released"}` | Yes |
+| `refunded` | `amana_trades_total{event="refunded"}` + `amana_trade_time_to_release_ms{outcome="refunded"}` | Yes |
+| `disputed` | `amana_trades_total{event="disputed"}` | No |
+| `expired` | `amana_trades_total{event="expired"}` | No (routes to refund) |
+| `cancelled` | `amana_trades_total{event="cancelled"}` | Yes |
+
+### Validation scenarios
+
+**Successful lifecycle**
+1. `created → funded → delivered → released` — increments each counter once;
+   `time_to_release{outcome="released"}` records settlement latency; GMV
+   histogram records released value.
+
+**Failure / alternate lifecycles**
+1. `created → expired → refunded` — `expired` counter increments on sweep;
+   `refunded` counter and `time_to_release{outcome="refunded"}` record the
+   terminal refund; no fee charged.
+2. `created → funded → disputed → refunded` — `disputed` counter increments;
+   terminal `refunded` recorded with dispute-split value.
+3. `created → cancelled` — `cancelled` counter increments; no settlement
+   latency recorded.
+
+Regression: existing `amana_trades_total{event}` values and cardinality
+limits (8 `event` values, 2 `outcome` values) must remain unchanged.
+
+### Operational configuration
+
+- Metrics are scraped on `PROMETHEUS_PORT` (default **9464**).
+- Recording rules and alerts (dispute rate, settlement SLOs) are defined in
+  the sections below.
+- No additional configuration is required to emit the taxonomy; it reuses the
+  existing `amana_trades_total` and `amana_trade_time_to_release_ms` metrics.
 
 ---
 
@@ -217,18 +300,4 @@ and `amana_trades_total{event="expired"}`.
 1. Start the backend with `PROMETHEUS_PORT=9464`.
 2. `curl http://localhost:9464/metrics | grep amana_trades`
 3. Create, fund, and release a trade through the API.
-4. Re-curl; counters should have incremented.
-
-For the time-based histograms, look for `amana_trade_time_to_fund_ms_bucket`
-and `amana_trade_time_to_release_ms_bucket` lines.
-
----
-
-## Implementation files
-
-| File | Role |
-|---|---|
-| `src/lib/metrics.ts` | Metric definitions and `record*` functions |
-| `src/services/eventHandlers.ts` | Wires funnel counters + GMV to on-chain events |
-| `src/services/trade.service.ts` | Wires `created` counter to DB-side creation |
-| `src/services/tradeExpiry.service.ts` | Wires `expired` counter to the sweeper |
+4. Re-curl; counters should have incremented as expected.
