@@ -229,6 +229,43 @@ pub struct FundsReleasedEvent {
     pub fee_amount: i128,
 }
 
+/// Emitted when a trade's escrowed value is allocated across ordered
+/// milestones (#677). `total_amount` always equals the trade amount.
+#[contractevent(topics = ["MSALLOC"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MilestonesAllocatedEvent {
+    pub trade_id: u64,
+    pub milestone_count: u32,
+    pub total_amount: i128,
+}
+
+/// Emitted when a specific milestone is released in full to the seller (#678).
+#[contractevent(topics = ["MSRLS"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MilestoneReleasedEvent {
+    pub trade_id: u64,
+    pub milestone_index: u32,
+    pub seller_amount: i128,
+    pub fee_amount: i128,
+}
+
+/// Emitted when a milestone is settled against a partial delivery (#679).
+///
+/// `delivered_amount + buyer_refund == milestone amount` and
+/// `seller_payout + fee_amount == delivered_amount`, so the milestone's escrowed
+/// value is conserved: the fee is charged on the delivered value only and the
+/// loss portion is refunded to the buyer.
+#[contractevent(topics = ["MSPSTL"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MilestoneSettledEvent {
+    pub trade_id: u64,
+    pub milestone_index: u32,
+    pub delivered_amount: i128,
+    pub seller_payout: i128,
+    pub fee_amount: i128,
+    pub buyer_refund: i128,
+}
+
 /// Emitted when a mediator resolves a dispute.
 ///
 /// # Math Example (total = 10_000, seller_payout_bps = 7_000, fee_bps = 100):
@@ -955,6 +992,9 @@ pub enum DataKey {
     StagedReleaseEnabled,
     /// Ordered release tranches for a staged trade (#289).
     TradeTranches(u64),
+    /// Ordered milestone allocations for a trade (#677). Each entry holds the
+    /// escrowed value reserved for that milestone plus its settlement state.
+    TradeMilestones(u64),
     /// Ordered list of every address currently in the mediator registry, kept
     /// in step with `MediatorRegistry(Address)` so `list_mediators()` can
     /// enumerate without replaying events (#274).
@@ -968,6 +1008,19 @@ pub enum DataKey {
 pub struct ReleaseTranche {
     pub amount: i128,
     pub released: bool,
+}
+
+/// One milestone of a trade's escrow allocation (#677).
+///
+/// `amount` is the escrowed value reserved for the milestone; allocations must
+/// sum exactly to the trade amount. `delivered_amount` records the delivered
+/// portion once the milestone has been settled (`None` until then).
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MilestoneRecord {
+    pub amount: i128,
+    pub released: bool,
+    pub delivered_amount: Option<i128>,
 }
 
 #[contracttype]
@@ -2089,6 +2142,21 @@ impl EscrowContract {
             return claimed.saturating_sub(clawed_back);
         }
 
+        if let Some(milestones) = env
+            .storage()
+            .persistent()
+            .get::<_, Vec<MilestoneRecord>>(&DataKey::TradeMilestones(trade_id))
+        {
+            let mut claimed: i128 = 0;
+            for m in milestones.iter() {
+                if m.released {
+                    claimed = claimed.saturating_add(m.amount);
+                }
+            }
+            let clawed_back = Self::get_clawback_total(env, trade_id);
+            return claimed.saturating_sub(clawed_back);
+        }
+
         match trade.status {
             TradeStatus::Completed => {
                 let original_amount = trade.amount;
@@ -2983,6 +3051,8 @@ impl EscrowContract {
         let key = DataKey::Trade(trade_id);
         let mut trade: Trade = Self::load_trade(&env, &key);
 
+        Self::assert_no_milestone_payouts(&env, trade_id);
+
         trade.seller.require_auth();
 
         assert!(
@@ -3027,6 +3097,8 @@ impl EscrowContract {
         );
 
         let deadline = trade.expires_at.expect("Trade has no expiry deadline");
+
+        Self::assert_no_milestone_payouts(&env, trade_id);
 
         let now = env.ledger().timestamp();
         assert!(now >= deadline, "Trade has not yet expired");
@@ -3351,6 +3423,40 @@ impl EscrowContract {
 
         let fee_bps: u32 = env.storage().instance().get(&DataKey::FeeBps).unwrap_or(0);
 
+        let milestones_opt: Option<Vec<MilestoneRecord>> = env
+            .storage()
+            .persistent()
+            .get(&DataKey::TradeMilestones(trade_id));
+
+        if let Some(milestones) = milestones_opt {
+            // Milestone path (#677): release the next unsettled milestone in
+            // full, reusing the milestone settlement core (#678, #679).
+            let mut next_index: Option<u32> = None;
+            for i in 0..milestones.len() {
+                if !milestones.get(i).unwrap().released {
+                    next_index = Some(i);
+                    break;
+                }
+            }
+            let idx = next_index.expect("All milestones have already been released");
+            let milestone_amount = milestones.get(idx).unwrap().amount;
+            let fee_amount = checked_fee_amount(milestone_amount, fee_bps);
+            Self::settle_milestone(
+                env.clone(),
+                trade_id,
+                idx,
+                milestone_amount,
+                caller.clone(),
+            );
+            FundsReleasedEvent {
+                trade_id,
+                seller_amount: milestone_amount - fee_amount,
+                fee_amount,
+            }
+            .publish(&env);
+            return;
+        }
+
         let tranches_opt: Option<Vec<ReleaseTranche>> = env
             .storage()
             .persistent()
@@ -3484,6 +3590,325 @@ impl EscrowContract {
     /// Releases the next scheduled tranche for a staged trade (#289).
     pub fn release_tranche(env: Env, trade_id: u64, caller: Address) {
         Self::release_funds(env, trade_id, caller);
+    }
+
+    // -----------------------------------------------------------------------
+    // Milestone allocation, release, and settlement (#677, #678, #679)
+    // -----------------------------------------------------------------------
+
+    /// Creates a trade whose escrowed value is allocated across ordered
+    /// milestones (#677). Mirrors `create_staged_trade`, including the staged
+    /// release feature flag, but keeps milestone state separate from tranche
+    /// state so existing staged-release storage is untouched.
+    pub fn create_milestone_trade(
+        env: Env,
+        buyer: Address,
+        seller: Address,
+        amount: i128,
+        buyer_loss_bps: u32,
+        seller_loss_bps: u32,
+        expires_at: Option<u64>,
+        milestone_amounts: Vec<i128>,
+    ) -> u64 {
+        assert!(
+            Self::is_staged_release_enabled(env.clone()),
+            "staged release feature is disabled"
+        );
+        let milestones = Self::build_milestone_records(&env, &milestone_amounts, amount);
+
+        let trade_id = Self::create_trade(
+            env.clone(),
+            buyer,
+            seller,
+            amount,
+            buyer_loss_bps,
+            seller_loss_bps,
+            expires_at,
+        );
+
+        env.storage()
+            .persistent()
+            .set(&DataKey::TradeMilestones(trade_id), &milestones);
+        Self::bump_trade_ttl(&env, trade_id);
+        MilestonesAllocatedEvent {
+            trade_id,
+            milestone_count: milestones.len(),
+            total_amount: amount,
+        }
+        .publish(&env);
+
+        trade_id
+    }
+
+    /// Sets or replaces the milestone allocation for a trade that is still in
+    /// `Created` status (#677). Buyer or admin only. Milestone amounts must be
+    /// strictly positive and sum exactly to the trade amount, so the full
+    /// escrowed value stays allocated and conserved.
+    pub fn set_milestone_allocations(
+        env: Env,
+        trade_id: u64,
+        caller: Address,
+        milestone_amounts: Vec<i128>,
+    ) {
+        assert!(
+            Self::is_staged_release_enabled(env.clone()),
+            "staged release feature is disabled"
+        );
+        caller.require_auth();
+        let key = DataKey::Trade(trade_id);
+        let trade: Trade = Self::load_trade(&env, &key);
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .expect("Not initialized");
+        assert!(
+            caller == trade.buyer || caller == admin,
+            "Unauthorized caller"
+        );
+        assert!(
+            matches!(trade.status, TradeStatus::Created),
+            "Trade must be in Created status to allocate milestones"
+        );
+
+        let milestones = Self::build_milestone_records(&env, &milestone_amounts, trade.amount);
+        env.storage()
+            .persistent()
+            .set(&DataKey::TradeMilestones(trade_id), &milestones);
+        Self::bump_trade_ttl(&env, trade_id);
+        MilestonesAllocatedEvent {
+            trade_id,
+            milestone_count: milestones.len(),
+            total_amount: trade.amount,
+        }
+        .publish(&env);
+    }
+
+    /// Returns the milestone allocation for a trade, if any (#677).
+    pub fn get_milestones(env: Env, trade_id: u64) -> Option<Vec<MilestoneRecord>> {
+        env.storage()
+            .persistent()
+            .get(&DataKey::TradeMilestones(trade_id))
+    }
+
+    /// Releases a specific milestone in full to the seller (#678).
+    ///
+    /// Authorization is milestone-scoped: the caller must be the buyer or the
+    /// admin, the trade must be funded or delivered, and the addressed
+    /// milestone must exist and must not already have been released. Repeated
+    /// submissions for the same milestone and out-of-range indices are
+    /// rejected without moving funds.
+    pub fn release_milestone(env: Env, trade_id: u64, milestone_index: u32, caller: Address) {
+        let milestones: Vec<MilestoneRecord> = env
+            .storage()
+            .persistent()
+            .get(&DataKey::TradeMilestones(trade_id))
+            .expect("Trade has no milestones");
+        assert!(
+            (milestone_index as usize) < milestones.len(),
+            "Milestone index out of range"
+        );
+        let milestone_amount = milestones.get(milestone_index).unwrap().amount;
+        let fee_bps: u32 = env.storage().instance().get(&DataKey::FeeBps).unwrap_or(0);
+        let fee_amount = checked_fee_amount(milestone_amount, fee_bps);
+        Self::settle_milestone(env.clone(), trade_id, milestone_index, milestone_amount, caller);
+        MilestoneReleasedEvent {
+            trade_id,
+            milestone_index,
+            seller_amount: milestone_amount - fee_amount,
+            fee_amount,
+        }
+        .publish(&env);
+    }
+
+    /// Settles one milestone against a partial delivery (#679).
+    ///
+    /// The milestone's escrowed value splits into delivered value, loss, and
+    /// fee: the fee is charged on the delivered value only, the seller is paid
+    /// the delivered value minus the fee, and the loss is refunded to the
+    /// buyer. `delivered_amount` must be within `[0, milestone amount]`; any
+    /// mismatch, out-of-range value, or repeated submission is rejected before
+    /// any transfer, leaving the escrow unchanged.
+    pub fn settle_milestone_partial(
+        env: Env,
+        trade_id: u64,
+        milestone_index: u32,
+        delivered_amount: i128,
+        caller: Address,
+    ) {
+        Self::settle_milestone(env, trade_id, milestone_index, delivered_amount, caller);
+    }
+
+    /// Validates a milestone allocation and builds its storage records (#677).
+    fn build_milestone_records(
+        env: &Env,
+        milestone_amounts: &Vec<i128>,
+        trade_amount: i128,
+    ) -> Vec<MilestoneRecord> {
+        assert!(
+            !milestone_amounts.is_empty(),
+            "milestones must not be empty"
+        );
+        let mut records = Vec::new(env);
+        let mut sum: i128 = 0;
+        for amount in milestone_amounts.iter() {
+            assert!(amount > 0, "milestone amount must be positive");
+            sum = sum.checked_add(amount).expect("milestone sum overflow");
+            records.push_back(MilestoneRecord {
+                amount,
+                released: false,
+                delivered_amount: None,
+            });
+        }
+        assert!(
+            sum == trade_amount,
+            "milestones must sum exactly to trade amount"
+        );
+        records
+    }
+
+    /// Shared settlement core for full and partial milestone payouts
+    /// (#678, #679). Performs all validation before any transfer so rejected
+    /// settlements leave the escrow untouched.
+    fn settle_milestone(
+        env: Env,
+        trade_id: u64,
+        milestone_index: u32,
+        delivered_amount: i128,
+        caller: Address,
+    ) {
+        Self::assert_not_paused(&env);
+        let key = DataKey::Trade(trade_id);
+        let mut trade: Trade = Self::load_trade(&env, &key);
+        assert!(
+            matches!(trade.status, TradeStatus::Funded | TradeStatus::Delivered),
+            "Trade must be funded or delivered"
+        );
+        caller.require_auth();
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .expect("Not initialized");
+        assert!(
+            caller == trade.buyer || caller == admin,
+            "Unauthorized caller"
+        );
+
+        let mut milestones: Vec<MilestoneRecord> = env
+            .storage()
+            .persistent()
+            .get(&DataKey::TradeMilestones(trade_id))
+            .expect("Trade has no milestones");
+        assert!(
+            (milestone_index as usize) < milestones.len(),
+            "Milestone index out of range"
+        );
+        let mut milestone = milestones.get(milestone_index).unwrap();
+        assert!(!milestone.released, "Milestone already settled");
+        assert!(
+            delivered_amount >= 0,
+            "delivered amount must be non-negative"
+        );
+        assert!(
+            delivered_amount <= milestone.amount,
+            "delivered amount exceeds milestone amount"
+        );
+
+        let fee_bps: u32 = env.storage().instance().get(&DataKey::FeeBps).unwrap_or(0);
+        let fee_amount = checked_fee_amount(delivered_amount, fee_bps);
+        let seller_payout = delivered_amount - fee_amount;
+        let buyer_refund = milestone.amount - delivered_amount;
+        assert!(
+            seller_payout + fee_amount + buyer_refund == milestone.amount,
+            "milestone settlement conservation invariant violated"
+        );
+        assert!(seller_payout >= 0, "seller payout must be non-negative");
+        assert!(fee_amount >= 0, "fee amount must be non-negative");
+        assert!(buyer_refund >= 0, "buyer refund must be non-negative");
+
+        let token_client = token::Client::new(&env, &trade.token);
+        if seller_payout > 0 {
+            token_client.transfer(
+                &env.current_contract_address(),
+                &trade.seller,
+                &seller_payout,
+            );
+        }
+        if buyer_refund > 0 {
+            token_client.transfer(
+                &env.current_contract_address(),
+                &trade.buyer,
+                &buyer_refund,
+            );
+        }
+        if fee_amount > 0 {
+            let accrued_fees: i128 = env
+                .storage()
+                .instance()
+                .get(&DataKey::AccruedFees)
+                .unwrap_or(0);
+            env.storage()
+                .instance()
+                .set(&DataKey::AccruedFees, &(accrued_fees + fee_amount));
+        }
+
+        milestone.released = true;
+        milestone.delivered_amount = Some(delivered_amount);
+        milestones.set(milestone_index, milestone);
+        env.storage()
+            .persistent()
+            .set(&DataKey::TradeMilestones(trade_id), &milestones);
+
+        let all_settled = milestones.iter().all(|m| m.released);
+        let now = env.ledger().timestamp();
+        trade.updated_at = now;
+        if all_settled {
+            trade.status = TradeStatus::Completed;
+            Self::update_release_sequence(&env, &trade, |sequence, at| {
+                sequence.released_at = Some(at);
+            });
+            Self::record_trade_event(
+                &env,
+                trade_id,
+                "released",
+                caller.clone(),
+                "final milestone settled — trade completed",
+            );
+        } else {
+            Self::record_trade_event(
+                &env,
+                trade_id,
+                "milestone_settled",
+                caller.clone(),
+                "milestone settled against delivered value",
+            );
+        }
+        Self::save_trade(&env, &key, &trade);
+        MilestoneSettledEvent {
+            trade_id,
+            milestone_index,
+            delivered_amount,
+            seller_payout,
+            fee_amount,
+            buyer_refund,
+        }
+        .publish(&env);
+    }
+
+    /// Blocks refunds that would over-pay a trade whose milestone payouts have
+    /// already started (#679).
+    fn assert_no_milestone_payouts(env: &Env, trade_id: u64) {
+        if let Some(milestones) = env
+            .storage()
+            .persistent()
+            .get::<_, Vec<MilestoneRecord>>(&DataKey::TradeMilestones(trade_id))
+        {
+            assert!(
+                milestones.iter().all(|m| !m.released),
+                "milestone payouts already started"
+            );
+        }
     }
 
     // -----------------------------------------------------------------------
