@@ -839,6 +839,191 @@
           "type": "u32"
         }
       ]
+    },
+    {
+      "name": "ContractPaused",
+      "rustStruct": "ContractPausedEvent",
+      "topics": [
+        "CTPAUS"
+      ],
+      "fields": [
+        {
+          "name": "guardian",
+          "type": "Address"
+        },
+        {
+          "name": "reason",
+          "type": "soroban_sdk::String"
+        },
+        {
+          "name": "paused_at",
+          "type": "u64"
+        },
+        {
+          "name": "schema_version",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "ContractUnpaused",
+      "rustStruct": "ContractUnpausedEvent",
+      "topics": [
+        "CTUNPS"
+      ],
+      "fields": [
+        {
+          "name": "guardian",
+          "type": "Address"
+        },
+        {
+          "name": "unpaused_at",
+          "type": "u64"
+        },
+        {
+          "name": "schema_version",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "AssetPauseChanged",
+      "rustStruct": "AssetPauseChangedEvent",
+      "topics": [
+        "ASTPAU"
+      ],
+      "fields": [
+        {
+          "name": "asset",
+          "type": "Address"
+        },
+        {
+          "name": "guardian",
+          "type": "Address"
+        },
+        {
+          "name": "paused",
+          "type": "bool"
+        },
+        {
+          "name": "changed_at",
+          "type": "u64"
+        },
+        {
+          "name": "schema_version",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "DisputeWithdrawn",
+      "rustStruct": "DisputeWithdrawnEvent",
+      "topics": [
+        "DSPWDR"
+      ],
+      "fields": [
+        {
+          "name": "trade_id",
+          "type": "u64"
+        },
+        {
+          "name": "withdrawn_by",
+          "type": "Address"
+        },
+        {
+          "name": "withdrawn_at",
+          "type": "u64"
+        },
+        {
+          "name": "schema_version",
+          "type": "u32"
+        }
+      ],
+      "tradeStatus": "FUNDED"
+    },
+    {
+      "name": "RefundSplitProposed",
+      "rustStruct": "RefundSplitProposedEvent",
+      "topics": [
+        "RFSPRP"
+      ],
+      "fields": [
+        {
+          "name": "trade_id",
+          "type": "u64"
+        },
+        {
+          "name": "proposer",
+          "type": "Address"
+        },
+        {
+          "name": "buyer_refund",
+          "type": "i128"
+        },
+        {
+          "name": "unpaid_amount",
+          "type": "i128"
+        },
+        {
+          "name": "schema_version",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "RefundSplitSettled",
+      "rustStruct": "RefundSplitSettledEvent",
+      "topics": [
+        "RFSSTL"
+      ],
+      "fields": [
+        {
+          "name": "trade_id",
+          "type": "u64"
+        },
+        {
+          "name": "accepted_by",
+          "type": "Address"
+        },
+        {
+          "name": "buyer_refund",
+          "type": "i128"
+        },
+        {
+          "name": "seller_amount",
+          "type": "i128"
+        },
+        {
+          "name": "fee_amount",
+          "type": "i128"
+        },
+        {
+          "name": "schema_version",
+          "type": "u32"
+        }
+      ],
+      "tradeStatus": "COMPLETED"
+    },
+    {
+      "name": "RefundSplitCancelled",
+      "rustStruct": "RefundSplitCancelledEvent",
+      "topics": [
+        "RFSCNL"
+      ],
+      "fields": [
+        {
+          "name": "trade_id",
+          "type": "u64"
+        },
+        {
+          "name": "cancelled_by",
+          "type": "Address"
+        },
+        {
+          "name": "schema_version",
+          "type": "u32"
+        }
+      ]
     }
   ]
 }
