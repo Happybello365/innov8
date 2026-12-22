@@ -53,6 +53,7 @@ Building a transaction does not change status. Status changes after the signed t
 
 - **Cancelling a funded trade** needs both buyer and seller to call `cancel_trade`, unless the contract admin does. After one request it stays `Funded`.
 - **Disputes** can only be opened on-chain from `Funded`. The backend event handler also tolerates `DELIVERED` as a predecessor, but the contract rejects that call.
+- **`PENDING_SIGNATURE` records** are not advanced by the `TradeCreated` event handler, which has no allowed predecessor for an existing record. If one stays pending after the transaction succeeds, check the contract and escalate; do not create the trade again.
 - **On-chain cancellations** have no matching handler in [`eventHandlers.ts`](../backend/src/services/eventHandlers.ts), so the backend can keep showing the earlier status. Check the contract; an admin can then correct the record with a reason.
 - **Staged releases** may pay out in parts; the trade completes only after the final release.
 - **Expiry** is applied by the backend sweeper to `PENDING_SIGNATURE`, `CREATED`, and `FUNDED` trades. Marking a trade `EXPIRED` does not itself move funds.
