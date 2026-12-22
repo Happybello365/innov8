@@ -186,6 +186,42 @@ read through `useResponsiveLayout()`:
   720dp and centre it instead of stretching edge to edge.
 - **Phones:** unchanged.
 
+## Pilot field coordinator guidance
+
+Field coordinators running the pilot should walk each farmer and buyer through the
+[farmer and buyer role training session](../docs/pilot/farmer-buyer-training-session.md)
+before their first trade, then use the
+[first funded trade facilitator checklist](../docs/pilot/first-funded-trade-checklist.md)
+to confirm the workflow is complete. The checklist is complete only when the buyer's
+funds are held in escrow, proof-of-delivery has been verified by both buyer and driver,
+and settlement has released funds to the seller (minus the 1% platform fee).
+
+Mobile-specific safeguards coordinators should confirm on each participant device:
+
+- **High-value trade re-authentication** — confirming delivery or releasing funds on a
+  trade above the configured threshold requires a fresh biometric or device-passcode
+  check (see [High-value trade re-authentication](#high-value-trade-re-authentication-269)).
+  If the check fails or the device has no lock screen, the action is blocked; the
+  participant must enable a device passcode or biometrics before the trade can proceed.
+- **Offline behavior** — read-only screens serve cached trades from SQLite while
+  offline, but write paths (including admin actions) are never queued and must wait
+  until the device is back online. Coordinators should not ask participants to retry
+  payments or evidence uploads while offline.
+- **No secrets or unnecessary personal data** — never ask participants to share seed
+  phrases, private keys, passwords, or one-time codes, and do not collect ID documents
+  or personal details beyond what the trade flow itself requests. Tokens are stored in
+  Expo Secure Store and are never logged.
+
+**Dispute escalation path for field coordinators:**
+
+1. Ask the buyer and seller to record the issue in the trade's dispute thread with the
+   evidence already captured (photos/video, delivery notes) — no extra personal data.
+2. If the parties cannot agree, the assigned mediator reviews the evidence and proposes
+   a resolution through the app's mediator dispute resolution flow.
+3. If the mediator is unavailable or the dispute remains unresolved, escalate to the
+   pilot operations lead with the trade ID only; do not forward screenshots containing
+   wallet addresses, tokens, or personal information.
+
 ## Backend integration
 
 This mobile client integrates with the Amana backend API described in the monorepo documentation.

@@ -103,3 +103,23 @@ npm run test:visual:update
 This frontend lives inside the `frontend/` folder of the innov8 monorepo. It serves as the UI for buyers, sellers, and mediators interacting with the backend API.
 
 If you are consuming the backend API, point the frontend environment configuration to the correct backend endpoint.
+
+## Pilot participant guidance
+
+Before using the pilot build, farmers and buyers should complete the role training session and review the regional produce onboarding template:
+
+- **Role training session**: [docs/pilot/role-training-session.md](../docs/pilot/role-training-session.md) — coordinator and participant responsibilities, and the point at which the workflow is complete.
+- **Regional produce onboarding template**: [docs/pilot/regional-produce-onboarding-template.md](../docs/pilot/regional-produce-onboarding-template.md) — the fields and steps a coordinator walks through with each participant.
+
+Wallet-safety and privacy expectations in the UI:
+
+- **Never enter a seed phrase or private key** into any innov8 screen. Wallet signing happens in Freighter; the app only requests a signature for the specific transaction being confirmed.
+- **Only required trade fields are collected** (produce, quantity, price, delivery window, loss-sharing ratio). Do not add personal data to free-text fields; anything typed there is visible to the counterparty and mediator.
+- **Verify the counterparty and amount** in the Freighter prompt before approving, and confirm the escrow address shown in the UI matches the one in your wallet.
+
+Dispute escalation path:
+
+1. Raise the issue in the trade thread so both parties and the assigned mediator can see it.
+2. If unresolved, the mediator reviews the Proof-of-Delivery evidence and proposes a loss-sharing outcome.
+3. If the mediator cannot resolve it, escalate to the pilot coordinator using the contact listed in the role training session. Do not share seed phrases or full identity documents during escalation.
+=======

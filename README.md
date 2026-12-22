@@ -241,6 +241,54 @@ For step-by-step testnet wallet creation, funding, network selection, and reset 
 
 ---
 
+## 🧭 Pilot Operations Runbooks
+
+These runbooks operationalize the [Pilot Cooperative Onboarding Guide](#-pilot-cooperative-onboarding-guide) for the first pilot cohort. They are documentation only and do not change application, contract, or configuration behavior. Eligibility rules live in the onboarding guide above; the runbooks below assume a cooperative has already been confirmed eligible and cross-reference those rules rather than restating them.
+
+Every runbook follows the same safeguards defined elsewhere in this README:
+
+- **Wallet safety:** participants use a dedicated cooperative wallet per the onboarding guide's Wallet Setup section. No runbook, coordinator, or innov8 staff member ever asks for a recovery phrase or private key.
+- **Privacy and data minimization:** collect only what the workflow needs (trade identifier, state, evidence references). Do not record personal contact details, wallet recovery material, or unrelated trade data in shared notes or escalation channels.
+- **Dispute escalation:** unresolved issues follow the [Mediator Decision-Making Guide](#️-mediator-decision-making-guide) escalation rules and are raised through the team's existing channels, never with secrets or PII attached.
+
+### 1. First Funded Trade Facilitator Checklist
+
+[`docs/pilot/first-funded-trade-checklist.md`](./docs/pilot/first-funded-trade-checklist.md)
+
+- **Coordinator responsibilities:** confirm the cooperative is eligible and wallets are allowlisted (onboarding guide §1–§3), walk the buyer and seller through one small-value trade, and verify the escrow is funded before delivery starts.
+- **Participant responsibilities:** connect their own wallets, confirm the trade terms and `Loss_Ratio`, and submit delivery evidence through the normal workflow.
+- **Completion point:** the trade reaches settled state and both parties see the payout/refund breakdown in the app.
+- **Safeguards:** the checklist never requests seed phrases; it records only trade IDs and status; any funding or settlement failure is escalated rather than retried with altered parameters.
+
+### 2. Farmer and Buyer Role Training Session
+
+[`docs/pilot/farmer-buyer-role-training.md`](./docs/pilot/farmer-buyer-role-training.md)
+
+- **Coordinator responsibilities:** schedule and run the session, demonstrate wallet connection and evidence upload on testnet, and confirm each participant can complete a dry-run trade.
+- **Participant responsibilities:** attend with their own device, connect their cooperative wallet, and complete the dry-run steps for their role (buyer funds escrow; farmer delivers and uploads evidence).
+- **Completion point:** each participant completes one dry-run trade end to end and can explain what happens on dispute.
+- **Safeguards:** training uses testnet only and placeholder data; participants are told support will never ask for recovery phrases; dispute questions are routed to the mediator guide's escalation path.
+
+### 3. Regional Produce Onboarding Template
+
+[`docs/pilot/regional-produce-onboarding-template.md`](./docs/pilot/regional-produce-onboarding-template.md)
+
+- **Coordinator responsibilities:** fill in the regional template (produce categories, typical trade sizes, delivery milestones, named support contact role) and submit it to the innov8 team for review.
+- **Participant responsibilities:** confirm the produce details and delivery milestones that apply to their trades, and identify who will act as mediator for the region.
+- **Completion point:** the innov8 team accepts the completed template and the region is enabled for pilot trades.
+- **Safeguards:** the template collects operational details only — no member rosters with personal data, no wallet secrets; mediator conflicts are handled per the mediator guide's conflict rules.
+
+### 4. Pilot Settlement Reconciliation Cadence
+
+[`docs/pilot/settlement-reconciliation-cadence.md`](./docs/pilot/settlement-reconciliation-cadence.md)
+
+- **Coordinator responsibilities:** run the scheduled reconciliation (daily during active trades, weekly otherwise), compare on-chain settlements against the app's trade records, and report discrepancies to the innov8 team.
+- **Participant responsibilities:** review their own settlement summary when asked and flag anything that does not match their records.
+- **Completion point:** each reconciliation cycle is signed off with zero unexplained discrepancies, or open items are escalated with a trade ID.
+- **Safeguards:** reconciliation uses public addresses and trade IDs only; discrepancies are escalated through the team channels without attaching keys, recovery phrases, or personal data; failed settlements are escalated, never manually retried.
+
+---
+
 ## ⚖️ Mediator Decision-Making Guide
 
 This guide describes how mediators review disputes, handle conflicts of interest, escalate, and protect privacy. It is documentation only and does not change application, contract, or configuration behavior. Mediators act on the existing dispute workflow in the Mediator dashboard; the smart contract enforces the final settlement distribution.
