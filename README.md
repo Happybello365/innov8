@@ -345,3 +345,9 @@ stale-issue policy before claiming or triaging an issue.
 
 See the mobile stack documentation for the list of supported offline-queueable actions.
 
+## Participant & operator guides
+
+- [Mediation response windows and escalation](docs/guides/mediation-response-windows.md)
+- [Evidence hash verification](docs/guides/evidence-hash-verification.md)
+- [Farmer delivery confirmation walkthrough](docs/guides/farmer-delivery-confirmation.md)
+- [Settlement receipt interpretation](docs/guides/settlement-receipt-interpretation.md)
