@@ -237,7 +237,14 @@ Copy the relevant `.env.example` files as described in the setup sections above.
 
 Do not share recovery phrases with anyone, including innov8 staff. Support will never ask for a recovery phrase or private key.
 
-For step-by-step testnet wallet creation, funding, network selection, and reset procedures, see the [Stellar Testnet Pilot Wallet Guide](./docs/stellar-testnet-pilot-wallet.md).
+For step-by-step testnet wallet creation, funding, network selection, and reset procedures, see the [Stellar Testnet Pilot Wallet Guide](./backend/docs/stellar-testnet-pilot-wallet.md).
+
+### Cooperative operating guides
+
+- [Wallet custody responsibilities](./docs/cooperative-wallet-custody.md): roles, signing, handover, and lost or exposed keys.
+- [Produce quantity units and conversions](./docs/produce-quantity-units.md): supported units and how to convert quantity and price.
+- [Trade status lifecycle](./docs/trade-status-lifecycle.md): what each status means and what can happen next.
+- [Financial reconciliation runbook](./docs/runbooks/cooperative-financial-reconciliation.md): matching trades, wallets, and escrow.
 
 ---
 
