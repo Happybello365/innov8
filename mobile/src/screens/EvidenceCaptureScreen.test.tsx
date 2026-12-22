@@ -11,6 +11,7 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('../api/client', () => ({
   __esModule: true,
   default: { post: jest.fn() },
+  setSessionRevokedHandler: jest.fn(),
 }));
 
 const post = apiClient.post as jest.Mock;
@@ -79,5 +80,69 @@ describe('EvidenceCaptureScreen uploads', () => {
         "Upload failed: We couldn't upload your evidence. Check your connection and try again.",
       ),
     ).toBeTruthy();
+  });
+});
+
+describe('EvidenceCaptureScreen accessibility labels', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(Alert, 'alert').mockImplementation(jest.fn());
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('exposes labels and state for every field capture control', () => {
+    const screen = renderScreen();
+
+    expect(screen.getByLabelText('Back to trade details')).toBeTruthy();
+
+    const videoOption = screen.getByLabelText('Select video evidence type');
+    expect(videoOption.props.accessibilityState).toEqual({
+      selected: true,
+      disabled: false,
+    });
+    const photoOption = screen.getByLabelText('Select photo evidence type');
+    expect(photoOption.props.accessibilityState).toEqual({
+      selected: false,
+      disabled: false,
+    });
+
+    expect(screen.getByLabelText('Capture delivery video evidence')).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText('Select photo evidence type'));
+    expect(screen.getByLabelText('Capture delivery photo evidence')).toBeTruthy();
+  });
+
+  it('labels the captured media, retake, upload, and success controls', async () => {
+    jest.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => {
+      buttons?.find((button) => button.text === 'Simulate Capture')?.onPress?.();
+    });
+    post.mockResolvedValue({ data: {} });
+
+    const screen = renderScreen();
+    fireEvent.press(screen.getByLabelText('Capture delivery video evidence'));
+    expect(screen.getByLabelText('Replace captured evidence media')).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText('Retake evidence capture'));
+    fireEvent.press(screen.getByLabelText('Capture delivery video evidence'));
+    fireEvent.press(screen.getByLabelText('Upload evidence video'));
+
+    expect(await screen.findByLabelText('Evidence uploaded successfully')).toBeTruthy();
+    expect(screen.getByLabelText('Return to trade details')).toBeTruthy();
+  });
+
+  it('labels upload failures for screen readers', async () => {
+    jest.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => {
+      buttons?.find((button) => button.text === 'Simulate Capture')?.onPress?.();
+    });
+    post.mockRejectedValue(new Error('Network Error'));
+
+    const screen = renderScreen();
+    fireEvent.press(screen.getByLabelText('Capture delivery video evidence'));
+    fireEvent.press(screen.getByLabelText('Upload evidence video'));
+
+    expect(await screen.findByLabelText('Evidence upload failed')).toBeTruthy();
   });
 });

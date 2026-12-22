@@ -141,7 +141,11 @@ export default function EvidenceCaptureScreen({ route, navigation }: Props) {
     <View style={[styles.container, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
+          accessibilityRole="button"
+          accessibilityLabel="Back to trade details"
+        >
           <Text style={styles.backText}>← Back</Text>
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Upload Evidence</Text>
@@ -153,7 +157,10 @@ export default function EvidenceCaptureScreen({ route, navigation }: Props) {
 
         {/* Success state */}
         {uploadState === 'done' ? (
-          <View style={styles.successCard}>
+          <View
+            style={styles.successCard}
+            accessibilityLabel="Evidence uploaded successfully"
+          >
             <Text style={styles.successIcon}>✅</Text>
             <Text style={styles.successTitle}>Evidence Uploaded</Text>
             <Text style={styles.successBody}>
@@ -162,6 +169,8 @@ export default function EvidenceCaptureScreen({ route, navigation }: Props) {
             <TouchableOpacity
               style={styles.doneBtn}
               onPress={() => navigation.navigate('TradeDetail', { tradeId })}
+              accessibilityRole="button"
+              accessibilityLabel="Return to trade details"
             >
               <Text style={styles.doneBtnText}>Back to Trade</Text>
             </TouchableOpacity>
@@ -185,6 +194,14 @@ export default function EvidenceCaptureScreen({ route, navigation }: Props) {
                           }
                     }
                     disabled={uploadState === 'uploading'}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      t === 'video' ? 'Select video evidence type' : 'Select photo evidence type'
+                    }
+                    accessibilityState={{
+                      selected: selectedType === t,
+                      disabled: uploadState === 'uploading',
+                    }}
                   >
                     <Text style={styles.typeIcon}>{t === 'video' ? '🎥' : '📷'}</Text>
                     <Text style={[styles.typeLabel, selectedType === t && styles.typeLabelActive]}>
@@ -211,6 +228,17 @@ export default function EvidenceCaptureScreen({ route, navigation }: Props) {
                 style={[styles.captureArea, captured && styles.captureAreaDone]}
                 onPress={uploadState === 'idle' || uploadState === 'error' ? handleCapture : undefined}
                 activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  captured
+                    ? 'Replace captured evidence media'
+                    : selectedType === 'video'
+                      ? 'Capture delivery video evidence'
+                      : 'Capture delivery photo evidence'
+                }
+                accessibilityState={{
+                  disabled: uploadState === 'uploading',
+                }}
               >
                 {captured ? (
                   <View style={styles.capturedPreview}>
@@ -229,7 +257,12 @@ export default function EvidenceCaptureScreen({ route, navigation }: Props) {
               </TouchableOpacity>
 
               {captured && uploadState !== 'uploading' && (
-                <TouchableOpacity style={styles.retakeBtn} onPress={handleReset}>
+                <TouchableOpacity
+                  style={styles.retakeBtn}
+                  onPress={handleReset}
+                  accessibilityRole="button"
+                  accessibilityLabel="Retake evidence capture"
+                >
                   <Text style={styles.retakeBtnText}>↩ Retake</Text>
                 </TouchableOpacity>
               )}
@@ -237,7 +270,11 @@ export default function EvidenceCaptureScreen({ route, navigation }: Props) {
 
             {/* Error */}
             {uploadState === 'error' && uploadError && (
-              <View style={styles.errorBanner}>
+              <View
+                style={styles.errorBanner}
+                accessibilityRole="alert"
+                accessibilityLabel="Evidence upload failed"
+              >
                 <Text style={styles.errorText}>Upload failed: {uploadError}</Text>
               </View>
             )}
@@ -274,6 +311,12 @@ export default function EvidenceCaptureScreen({ route, navigation }: Props) {
               <TouchableOpacity
                 style={styles.uploadBtn}
                 onPress={handleUpload}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  selectedType === 'video'
+                    ? 'Upload evidence video'
+                    : 'Upload evidence photo'
+                }
               >
                 <Text style={styles.uploadBtnText}>
                   ☁️ Upload {selectedType === 'video' ? 'Video' : 'Photo'}
