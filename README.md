@@ -111,6 +111,13 @@ Rejected settlements must not leak party identifiers or amounts in error message
 - **Mobile cannot reach backend**: use the host LAN IP and confirm the firewall allows the API port.
 - **Tracing warnings**: verify the collector is running at `OTEL_EXPORTER_OTLP_ENDPOINT`; absence of tracing does not affect functionality.
 
+### Operational runbooks
+
+- [Settlement reconciliation failures](docs/runbooks/settlement-reconciliation.md)
+- [Frontend PR previews](docs/runbooks/frontend-preview.md)
+- [Contract deployment dry run](docs/runbooks/contract-deploy-dry-run.md)
+- [Staging test-data reset](docs/runbooks/staging-data-reset.md)
+
 ## Architecture ownership map
 
 Each area of the platform has a named owner role and an escalation path. The canonical, up-to-date map lives in [`docs/OWNERSHIP.md`](docs/OWNERSHIP.md); this section is a summary so the map is discoverable from the main workflow.

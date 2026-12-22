@@ -1,0 +1,41 @@
+name: Contract Deploy Dry Run
+
+# Owner: Contracts lead. Runbook: docs/runbooks/contract-deploy-dry-run.md
+# No secrets, no network identity, and nothing is ever deployed.
+on:
+  workflow_dispatch:
+    inputs:
+      expected_hash:
+        description: 'Optional WASM sha256 the build must reproduce'
+        required: false
+        default: ''
+  pull_request:
+    paths:
+      - 'contracts/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contract-dry-run-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dry-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87  # stable
+        with:
+          toolchain: stable
+          targets: wasm32v1-none
+      - name: Rehearse deployment
+        env:
+          EXPECTED_HASH: ${{ inputs.expected_hash }}
+        run: |
+          args=()
+          if [ -n "$EXPECTED_HASH" ]; then args+=(--expected-hash "$EXPECTED_HASH"); fi
+          ./scripts/contract-deploy-dry-run.sh "${args[@]}"
