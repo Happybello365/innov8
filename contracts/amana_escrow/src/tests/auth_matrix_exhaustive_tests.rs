@@ -47,6 +47,9 @@ mod auth_matrix_exhaustive_tests {
     /// Entrypoints that never write state, emit events, or move funds.
     const READ_ONLY: &[&str] = &[
         "is_mediator",
+        "can_reopen_dispute",
+        "get_dispute_withdrawal",
+        "get_refund_split",
         "is_guardian",
         "is_paused",
         "is_asset_allowed",
@@ -249,6 +252,20 @@ mod auth_matrix_exhaustive_tests {
             self.f.funded_trade(1_000)
         }
 
+        /// A funded trade with two milestones of 500.
+        fn staged(&self) -> u64 {
+            self.f.client().set_staged_release_enabled(&true);
+            let tid = self.created();
+            self.f.client().set_trade_tranches(
+                &tid,
+                &self.f.buyer,
+                &soroban_sdk::vec![&self.f.env, 500i128, 500i128],
+            );
+            self.f.mint(&self.f.buyer, 1_000);
+            self.f.client().deposit(&tid);
+            tid
+        }
+
         fn delivered(&self) -> u64 {
             let tid = self.funded();
             self.f.client().confirm_delivery(&tid);
@@ -428,6 +445,10 @@ mod auth_matrix_exhaustive_tests {
             let tid = fx.funded();
             args!(fx; tid)
         }));
+        c.push(stored("accept_and_release", BUYER_ONLY, |fx, _| {
+            let tid = fx.funded();
+            args!(fx; tid)
+        }));
         // Needs both signatures at once, so no single role is enough.
         c.push(stored("extend_deadline", NOBODY_ALONE, |fx, _| {
             let tid = fx.funded();
@@ -436,6 +457,36 @@ mod auth_matrix_exhaustive_tests {
         }));
 
         // ---- claimed-caller entrypoints ----------------------------------
+        // The buyer opened the dispute, so only the buyer can withdraw it.
+        c.push(claimed("withdraw_dispute", &[Role::Buyer], |fx, who| {
+            let tid = fx.disputed();
+            args!(fx; tid, who)
+        }));
+        c.push(claimed(
+            "propose_refund_split",
+            &[Role::Buyer, Role::Seller],
+            |fx, who| {
+                let tid = fx.staged();
+                args!(fx; tid, who, 400i128)
+            },
+        ));
+        // The buyer proposed, so only the seller can accept.
+        c.push(claimed("accept_refund_split", &[Role::Seller], |fx, who| {
+            let tid = fx.staged();
+            fx.f.client()
+                .propose_refund_split(&tid, &fx.f.buyer, &400i128);
+            args!(fx; tid, who, 400i128)
+        }));
+        c.push(claimed(
+            "cancel_refund_split",
+            &[Role::Buyer, Role::Seller],
+            |fx, who| {
+                let tid = fx.staged();
+                fx.f.client()
+                    .propose_refund_split(&tid, &fx.f.buyer, &400i128);
+                args!(fx; tid, who)
+            },
+        ));
         c.push(claimed("pause", &[Role::Guardian], |fx, who| {
             args!(fx; who)
         }));
