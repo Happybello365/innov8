@@ -839,6 +839,110 @@
           "type": "u32"
         }
       ]
+    },
+    {
+      "name": "SellerDeliveryConfirmed",
+      "rustStruct": "SellerDeliveryConfirmedEvent",
+      "topics": [
+        "SLRCNF"
+      ],
+      "fields": [
+        {
+          "name": "trade_id",
+          "type": "u64"
+        },
+        {
+          "name": "seller",
+          "type": "Address"
+        },
+        {
+          "name": "delivery_hash",
+          "type": "String"
+        },
+        {
+          "name": "confirmed_at",
+          "type": "u64"
+        },
+        {
+          "name": "schema_version",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "BuyerDeliveryAccepted",
+      "rustStruct": "BuyerDeliveryAcceptedEvent",
+      "topics": [
+        "BYRACC"
+      ],
+      "fields": [
+        {
+          "name": "trade_id",
+          "type": "u64"
+        },
+        {
+          "name": "buyer",
+          "type": "Address"
+        },
+        {
+          "name": "delivery_hash",
+          "type": "String"
+        },
+        {
+          "name": "accepted_at",
+          "type": "u64"
+        },
+        {
+          "name": "schema_version",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "DisputeResponded",
+      "rustStruct": "DisputeRespondedEvent",
+      "topics": [
+        "DSPRSP"
+      ],
+      "fields": [
+        {
+          "name": "trade_id",
+          "type": "u64"
+        },
+        {
+          "name": "respondent",
+          "type": "Address"
+        },
+        {
+          "name": "response_hash",
+          "type": "String"
+        },
+        {
+          "name": "responded_at",
+          "type": "u64"
+        },
+        {
+          "name": "schema_version",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "DisputeResponseWindowSet",
+      "rustStruct": "DisputeResponseWindowSetEvent",
+      "topics": [
+        "RSPWIN"
+      ],
+      "fields": [
+        {
+          "name": "window_secs",
+          "type": "u64"
+        },
+        {
+          "name": "schema_version",
+          "type": "u32"
+        }
+      ]
     }
   ]
 }

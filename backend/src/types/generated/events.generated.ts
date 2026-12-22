@@ -45,6 +45,10 @@ export enum GeneratedEventType {
   MediatorWeightUpdated = "MediatorWeightUpdated",
   DeadlineExtensionBudget = "DeadlineExtensionBudget",
   ExtensionPolicyUpdated = "ExtensionPolicyUpdated",
+  SellerDeliveryConfirmed = "SellerDeliveryConfirmed",
+  BuyerDeliveryAccepted = "BuyerDeliveryAccepted",
+  DisputeResponded = "DisputeResponded",
+  DisputeResponseWindowSet = "DisputeResponseWindowSet",
 }
 
 /**
@@ -89,6 +93,10 @@ export const TOPIC_TO_EVENT_TYPE: Readonly<Record<string, GeneratedEventType>> =
   "MEDWGT": GeneratedEventType.MediatorWeightUpdated,
   "DEDBGT": GeneratedEventType.DeadlineExtensionBudget,
   "EXTPOL": GeneratedEventType.ExtensionPolicyUpdated,
+  "SLRCNF": GeneratedEventType.SellerDeliveryConfirmed,
+  "BYRACC": GeneratedEventType.BuyerDeliveryAccepted,
+  "DSPRSP": GeneratedEventType.DisputeResponded,
+  "RSPWIN": GeneratedEventType.DisputeResponseWindowSet,
 };
 
 /** Full topic tuple each event is published under. */
@@ -128,6 +136,10 @@ export const EVENT_TOPICS: Readonly<Record<GeneratedEventType, readonly string[]
   [GeneratedEventType.MediatorWeightUpdated]: ["MEDWGT"],
   [GeneratedEventType.DeadlineExtensionBudget]: ["DEDBGT"],
   [GeneratedEventType.ExtensionPolicyUpdated]: ["EXTPOL"],
+  [GeneratedEventType.SellerDeliveryConfirmed]: ["SLRCNF"],
+  [GeneratedEventType.BuyerDeliveryAccepted]: ["BYRACC"],
+  [GeneratedEventType.DisputeResponded]: ["DSPRSP"],
+  [GeneratedEventType.DisputeResponseWindowSet]: ["RSPWIN"],
 };
 
 /** Field names of each event, in declaration order. */
@@ -167,6 +179,10 @@ export const EVENT_FIELDS: Readonly<Record<GeneratedEventType, readonly string[]
   [GeneratedEventType.MediatorWeightUpdated]: ["mediator", "weight", "schema_version"],
   [GeneratedEventType.DeadlineExtensionBudget]: ["trade_id", "extensions_used", "extensions_remaining", "original_deadline", "extended_by_secs", "extension_secs_remaining", "schema_version"],
   [GeneratedEventType.ExtensionPolicyUpdated]: ["max_extensions", "max_total_extension_secs", "schema_version"],
+  [GeneratedEventType.SellerDeliveryConfirmed]: ["trade_id", "seller", "delivery_hash", "confirmed_at", "schema_version"],
+  [GeneratedEventType.BuyerDeliveryAccepted]: ["trade_id", "buyer", "delivery_hash", "accepted_at", "schema_version"],
+  [GeneratedEventType.DisputeResponded]: ["trade_id", "respondent", "response_hash", "responded_at", "schema_version"],
+  [GeneratedEventType.DisputeResponseWindowSet]: ["window_secs", "schema_version"],
 };
 
 /** Payload of the `amana/initialized` event. */
@@ -437,6 +453,39 @@ export interface ExtensionPolicyUpdatedPayload {
   schema_version: number;
 }
 
+/** Payload of the `SLRCNF` event. */
+export interface SellerDeliveryConfirmedPayload {
+  trade_id: bigint;
+  seller: string;
+  delivery_hash: string;
+  confirmed_at: bigint;
+  schema_version: number;
+}
+
+/** Payload of the `BYRACC` event. */
+export interface BuyerDeliveryAcceptedPayload {
+  trade_id: bigint;
+  buyer: string;
+  delivery_hash: string;
+  accepted_at: bigint;
+  schema_version: number;
+}
+
+/** Payload of the `DSPRSP` event. */
+export interface DisputeRespondedPayload {
+  trade_id: bigint;
+  respondent: string;
+  response_hash: string;
+  responded_at: bigint;
+  schema_version: number;
+}
+
+/** Payload of the `RSPWIN` event. */
+export interface DisputeResponseWindowSetPayload {
+  window_secs: bigint;
+  schema_version: number;
+}
+
 /** Payload type for a given event type. */
 export interface EventPayloadMap {
   [GeneratedEventType.Initialized]: InitializedPayload;
@@ -474,6 +523,10 @@ export interface EventPayloadMap {
   [GeneratedEventType.MediatorWeightUpdated]: MediatorWeightUpdatedPayload;
   [GeneratedEventType.DeadlineExtensionBudget]: DeadlineExtensionBudgetPayload;
   [GeneratedEventType.ExtensionPolicyUpdated]: ExtensionPolicyUpdatedPayload;
+  [GeneratedEventType.SellerDeliveryConfirmed]: SellerDeliveryConfirmedPayload;
+  [GeneratedEventType.BuyerDeliveryAccepted]: BuyerDeliveryAcceptedPayload;
+  [GeneratedEventType.DisputeResponded]: DisputeRespondedPayload;
+  [GeneratedEventType.DisputeResponseWindowSet]: DisputeResponseWindowSetPayload;
 }
 
 /** Events that move a trade's status, and where they move it to. */
