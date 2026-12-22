@@ -1,0 +1,66 @@
+name: Frontend Preview
+
+# Owner: Frontend lead. Runbook: docs/runbooks/frontend-preview.md
+# Runs untrusted PR code, so it has a read-only token and uses no secrets.
+on:
+  pull_request:
+    paths:
+      - 'frontend/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-preview-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      # Public, non-production values only: these are compiled into the bundle.
+      NEXT_PUBLIC_API_URL: http://localhost:4000
+      NEXT_PUBLIC_STELLAR_NETWORK: testnet
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - name: Smoke-test preview
+        run: ./scripts/frontend-preview.sh smoke
+      - name: Package preview
+        id: package
+        run: |
+          digest="$(./scripts/frontend-preview.sh package "$RUNNER_TEMP/frontend-preview.tar.gz")"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: frontend-preview
+          path: ${{ runner.temp }}/frontend-preview.tar.gz
+          retention-days: 3
+          if-no-files-found: error
+      - name: Publish instructions
+        env:
+          DIGEST: ${{ steps.package.outputs.digest }}
+        run: |
+          {
+            echo "### Frontend preview ready (expires in 3 days)"
+            echo '```bash'
+            echo "gh run download $GITHUB_RUN_ID -R $GITHUB_REPOSITORY -n frontend-preview"
+            echo "./scripts/frontend-preview.sh serve frontend-preview.tar.gz $DIGEST"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Report failure
+        if: failure()
+        run: echo "Preview failed. See the failed step and docs/runbooks/frontend-preview.md." >> "$GITHUB_STEP_SUMMARY"

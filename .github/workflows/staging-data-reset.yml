@@ -1,0 +1,89 @@
+name: Staging Data Reset
+
+# Owner: Backend lead. Runbook: docs/runbooks/staging-data-reset.md
+on:
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Reset the real staging database after the rehearsal passes'
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - '.github/workflows/staging-data-reset.yml'
+      - 'scripts/staging-reset-*.sh'
+      - 'backend/prisma/schema.prisma'
+      - 'backend/prisma/seed.staging.ts'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-data-reset-${{ github.event.pull_request.number || 'staging' }}
+  cancel-in-progress: false
+
+env:
+  STAGING_SEED_DIR: ${{ github.workspace }}/.staging-seed
+
+jobs:
+  rehearse:
+    name: Rehearse reset and rollback
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_PASSWORD: rehearsal
+          POSTGRES_DB: amana_staging
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      STAGING_DATABASE_URL: postgresql://postgres:rehearsal@localhost:5432/amana_staging
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+        with:
+          node-version: 20
+      - name: Install seed tooling
+        run: ./scripts/staging-reset-install.sh "$STAGING_SEED_DIR"
+      - name: Create schema
+        working-directory: .staging-seed
+        env:
+          DATABASE_URL: ${{ env.STAGING_DATABASE_URL }}
+        run: node_modules/.bin/prisma db push --skip-generate
+      - name: Exercise reset, failure and rollback
+        run: ./scripts/staging-reset-rehearsal.sh
+
+  reset:
+    name: Reset staging
+    needs: rehearse
+    if: >-
+      (github.event_name == 'schedule' && vars.STAGING_RESET_ENABLED == 'true') ||
+      (github.event_name == 'workflow_dispatch' && inputs.apply)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: staging
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+        with:
+          node-version: 20
+      - name: Install seed tooling
+        run: ./scripts/staging-reset-install.sh "$STAGING_SEED_DIR"
+      - name: Reset staging data
+        env:
+          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          STAGING_DB_ALLOWED_HOST: ${{ vars.STAGING_DB_ALLOWED_HOST }}
+        run: |
+          ./scripts/staging-reset-data.sh --apply
+          echo "### Staging data reset: PASSED" >> "$GITHUB_STEP_SUMMARY"
+      - name: Report failure
+        if: failure()
+        run: echo "### Staging data reset FAILED. See docs/runbooks/staging-data-reset.md" >> "$GITHUB_STEP_SUMMARY"
