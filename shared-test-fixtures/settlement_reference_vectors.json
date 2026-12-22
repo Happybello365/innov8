@@ -1,0 +1,161 @@
+{
+  "description": "Worked fee and loss examples for amana_escrow (#690). Amounts are in the token's smallest unit. See docs/settlement-reference-vectors.md.",
+  "release": [
+    {
+      "amount": 1,
+      "fee_bps": 100,
+      "fee": 0,
+      "seller_amount": 1
+    },
+    {
+      "amount": 99,
+      "fee_bps": 100,
+      "fee": 0,
+      "seller_amount": 99
+    },
+    {
+      "amount": 100,
+      "fee_bps": 100,
+      "fee": 1,
+      "seller_amount": 99
+    },
+    {
+      "amount": 10000,
+      "fee_bps": 100,
+      "fee": 100,
+      "seller_amount": 9900
+    },
+    {
+      "amount": 10001,
+      "fee_bps": 100,
+      "fee": 100,
+      "seller_amount": 9901
+    },
+    {
+      "amount": 999999,
+      "fee_bps": 1,
+      "fee": 99,
+      "seller_amount": 999900
+    },
+    {
+      "amount": 10000,
+      "fee_bps": 500,
+      "fee": 500,
+      "seller_amount": 9500
+    },
+    {
+      "amount": 12345678,
+      "fee_bps": 175,
+      "fee": 216049,
+      "seller_amount": 12129629
+    },
+    {
+      "amount": 1000000000000,
+      "fee_bps": 250,
+      "fee": 25000000000,
+      "seller_amount": 975000000000
+    }
+  ],
+  "dispute": [
+    {
+      "amount": 10000,
+      "seller_gets_bps": 10000,
+      "buyer_loss_bps": 5000,
+      "seller_loss_bps": 5000,
+      "fee_bps": 100,
+      "buyer_refund": 0,
+      "fee": 100,
+      "seller_amount": 9900
+    },
+    {
+      "amount": 10000,
+      "seller_gets_bps": 0,
+      "buyer_loss_bps": 5000,
+      "seller_loss_bps": 5000,
+      "fee_bps": 100,
+      "buyer_refund": 5000,
+      "fee": 50,
+      "seller_amount": 4950
+    },
+    {
+      "amount": 10000,
+      "seller_gets_bps": 0,
+      "buyer_loss_bps": 0,
+      "seller_loss_bps": 10000,
+      "fee_bps": 100,
+      "buyer_refund": 10000,
+      "fee": 0,
+      "seller_amount": 0
+    },
+    {
+      "amount": 10000,
+      "seller_gets_bps": 0,
+      "buyer_loss_bps": 10000,
+      "seller_loss_bps": 0,
+      "fee_bps": 100,
+      "buyer_refund": 0,
+      "fee": 100,
+      "seller_amount": 9900
+    },
+    {
+      "amount": 10000,
+      "seller_gets_bps": 7000,
+      "buyer_loss_bps": 0,
+      "seller_loss_bps": 10000,
+      "fee_bps": 100,
+      "buyer_refund": 3000,
+      "fee": 70,
+      "seller_amount": 6930
+    },
+    {
+      "amount": 10000,
+      "seller_gets_bps": 5000,
+      "buyer_loss_bps": 5000,
+      "seller_loss_bps": 5000,
+      "fee_bps": 100,
+      "buyer_refund": 2500,
+      "fee": 75,
+      "seller_amount": 7425
+    },
+    {
+      "amount": 10001,
+      "seller_gets_bps": 3333,
+      "buyer_loss_bps": 6667,
+      "seller_loss_bps": 3333,
+      "fee_bps": 100,
+      "buyer_refund": 2222,
+      "fee": 77,
+      "seller_amount": 7702
+    },
+    {
+      "amount": 1,
+      "seller_gets_bps": 0,
+      "buyer_loss_bps": 5000,
+      "seller_loss_bps": 5000,
+      "fee_bps": 500,
+      "buyer_refund": 0,
+      "fee": 0,
+      "seller_amount": 1
+    },
+    {
+      "amount": 12345678,
+      "seller_gets_bps": 6250,
+      "buyer_loss_bps": 7500,
+      "seller_loss_bps": 2500,
+      "fee_bps": 175,
+      "buyer_refund": 1157407,
+      "fee": 195794,
+      "seller_amount": 10992477
+    },
+    {
+      "amount": 1000000000000,
+      "seller_gets_bps": 1,
+      "buyer_loss_bps": 1,
+      "seller_loss_bps": 9999,
+      "fee_bps": 500,
+      "buyer_refund": 999800010000,
+      "fee": 9999500,
+      "seller_amount": 189990500
+    }
+  ]
+}

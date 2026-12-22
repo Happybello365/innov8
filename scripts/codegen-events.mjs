@@ -195,6 +195,7 @@ const TS_TYPES = {
   i64: "bigint",
   "soroban_sdk::String": "string",
   QuorumOutcome: "string",
+  SettlementOutcome: "string",
 };
 
 /**
