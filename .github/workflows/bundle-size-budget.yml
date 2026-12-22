@@ -1,0 +1,47 @@
+name: Frontend Bundle Size Budget
+
+on:
+  pull_request:
+    paths:
+      - "frontend/**"
+      - ".github/workflows/bundle-size-budget.yml"
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bundle-budget-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  budget:
+    name: Bundle size budget
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+      # Compile mode emits the same client chunks without type checking or
+      # prerendering, so this gate reports on size only.
+      - name: Compile the production bundle
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npx next build --experimental-build-mode compile
+      - name: Enforce the budget
+        run: |
+          set -o pipefail
+          node scripts/bundle-size-gate.mjs .next bundle-budget.json 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"

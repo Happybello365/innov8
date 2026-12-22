@@ -477,6 +477,7 @@ export default function MediatorPanelClient({ disputeId }: Props) {
                           Loading via gateway {activeGatewayIndex + 1}/
                           {PINATA_GATEWAYS.length}…
                         </span>
+                      </div>
                     </div>
                   )}
                   <video
