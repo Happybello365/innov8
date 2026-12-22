@@ -67,6 +67,9 @@ mod auth_matrix_exhaustive_tests {
         "get_extension_policy",
         "get_extension_status",
         "get_dispute_record",
+        "get_dispute_response_window",
+        "get_dispute_response",
+        "get_delivery_signoff",
         "get_quorum_config",
         "get_mediator_weight",
         "requires_quorum",
@@ -408,6 +411,11 @@ mod auth_matrix_exhaustive_tests {
             args!(fx; fx.f.mediator, weight)
         }));
 
+        c.push(stored("set_dispute_response_window", ADMIN_ONLY, |fx, _| {
+            let window = 86_400u64;
+            args!(fx; window)
+        }));
+
         // ---- trade parties (authorized by the stored trade) --------------
         c.push(Case {
             token_pull: true,
@@ -427,6 +435,17 @@ mod auth_matrix_exhaustive_tests {
         c.push(stored("confirm_delivery", BUYER_ONLY, |fx, _| {
             let tid = fx.funded();
             args!(fx; tid)
+        }));
+        c.push(stored("confirm_seller_delivery", SELLER_ONLY, |fx, _| {
+            let tid = fx.funded();
+            let hash = fx.text("QmDelivery");
+            args!(fx; tid, hash)
+        }));
+        c.push(stored("accept_delivery", BUYER_ONLY, |fx, _| {
+            let tid = fx.funded();
+            let hash = fx.text("QmDelivery");
+            fx.f.client().confirm_seller_delivery(&tid, &hash);
+            args!(fx; tid, hash)
         }));
         // Needs both signatures at once, so no single role is enough.
         c.push(stored("extend_deadline", NOBODY_ALONE, |fx, _| {
@@ -508,6 +527,13 @@ mod auth_matrix_exhaustive_tests {
             let tid = fx.funded();
             let reason = fx.text("QmMatrixReason");
             args!(fx; tid, who, reason)
+        }));
+        c.push(claimed("respond_to_dispute", SELLER_ONLY, |fx, who| {
+            // The buyer raises the dispute, so only the seller may respond.
+            fx.f.client().set_dispute_response_window(&86_400u64);
+            let tid = fx.disputed();
+            let hash = fx.text("QmMatrixResponse");
+            args!(fx; tid, who, hash)
         }));
         c.push(claimed("resolve_dispute", &[Role::Mediator], |fx, who| {
             let tid = fx.disputed();
