@@ -345,3 +345,10 @@ stale-issue policy before claiming or triaging an issue.
 
 See the mobile stack documentation for the list of supported offline-queueable actions.
 
+
+### Marketplace and dispute guides
+
+- [Produce Catalog Data Dictionary](./docs/produce-catalog-data-dictionary.md) — fields, sensitivity, and on-chain counterparts for templates, trades, and delivery manifests.
+- [Settlement Calculation Worked Examples](./docs/settlement-calculation-worked-examples.md) — fee and loss-sharing math with hand-checked payouts.
+- [Buyer and Farmer Cancellation Policy](./docs/buyer-farmer-cancellation-policy.md) — who may cancel or refund at each trade status, and how.
+- [Mediator Conflict Declaration Procedure](./docs/mediator-conflict-declaration.md) — when and how mediators recuse from a dispute.
