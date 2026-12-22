@@ -839,6 +839,143 @@
           "type": "u32"
         }
       ]
+    },
+    {
+      "name": "DecisionReason",
+      "rustStruct": "DecisionReasonEvent",
+      "topics": [
+        "MEDRSN"
+      ],
+      "fields": [
+        {
+          "name": "trade_id",
+          "type": "u64"
+        },
+        {
+          "name": "mediator",
+          "type": "Address"
+        },
+        {
+          "name": "seller_gets_bps",
+          "type": "u32"
+        },
+        {
+          "name": "reason_hash",
+          "type": "String"
+        },
+        {
+          "name": "decided_at",
+          "type": "u64"
+        },
+        {
+          "name": "schema_version",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "ConflictDeclared",
+      "rustStruct": "ConflictDeclaredEvent",
+      "topics": [
+        "CNFDCL"
+      ],
+      "fields": [
+        {
+          "name": "trade_id",
+          "type": "u64"
+        },
+        {
+          "name": "mediator",
+          "type": "Address"
+        },
+        {
+          "name": "has_conflict",
+          "type": "bool"
+        },
+        {
+          "name": "declared_at",
+          "type": "u64"
+        },
+        {
+          "name": "schema_version",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "DisputePolicyUpdated",
+      "rustStruct": "DisputePolicyUpdatedEvent",
+      "topics": [
+        "DSPPOL"
+      ],
+      "fields": [
+        {
+          "name": "require_reason",
+          "type": "bool"
+        },
+        {
+          "name": "require_declaration",
+          "type": "bool"
+        },
+        {
+          "name": "schema_version",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "CooperativeMember",
+      "rustStruct": "CooperativeMemberEvent",
+      "topics": [
+        "COOPMB"
+      ],
+      "fields": [
+        {
+          "name": "cooperative",
+          "type": "Address"
+        },
+        {
+          "name": "member",
+          "type": "Address"
+        },
+        {
+          "name": "approved",
+          "type": "bool"
+        },
+        {
+          "name": "schema_version",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "ParticipantReplaced",
+      "rustStruct": "ParticipantReplacedEvent",
+      "topics": [
+        "PTCHG"
+      ],
+      "fields": [
+        {
+          "name": "trade_id",
+          "type": "u64"
+        },
+        {
+          "name": "previous",
+          "type": "Address"
+        },
+        {
+          "name": "buyer",
+          "type": "Address"
+        },
+        {
+          "name": "seller",
+          "type": "Address"
+        },
+        {
+          "name": "schema_version",
+          "type": "u32"
+        }
+      ]
     }
   ]
 }

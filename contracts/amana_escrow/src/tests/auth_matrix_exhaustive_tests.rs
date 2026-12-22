@@ -67,6 +67,10 @@ mod auth_matrix_exhaustive_tests {
         "get_extension_policy",
         "get_extension_status",
         "get_dispute_record",
+        "get_dispute_policy",
+        "get_conflict_declaration",
+        "get_decision_reason",
+        "is_cooperative_member",
         "get_quorum_config",
         "get_mediator_weight",
         "requires_quorum",
@@ -408,6 +412,11 @@ mod auth_matrix_exhaustive_tests {
             args!(fx; fx.f.mediator, weight)
         }));
 
+        c.push(stored("set_dispute_policy", ADMIN_ONLY, |fx, _| {
+            let (reason, declaration) = (true, true);
+            args!(fx; reason, declaration)
+        }));
+
         // ---- trade parties (authorized by the stored trade) --------------
         c.push(Case {
             token_pull: true,
@@ -435,7 +444,32 @@ mod auth_matrix_exhaustive_tests {
             args!(fx; tid, new_deadline)
         }));
 
+        // Needs the buyer, the seller and the replacement to sign.
+        c.push(stored("replace_participant", NOBODY_ALONE, |fx, _| {
+            let tid = fx.created();
+            args!(fx; tid, fx.f.seller, fx.f.stranger)
+        }));
+
         // ---- claimed-caller entrypoints ----------------------------------
+        c.push(claimed("set_cooperative_member", &ALL_ROLES, |fx, who| {
+            let approved = true;
+            args!(fx; who, fx.f.treasury, approved)
+        }));
+        c.push(claimed("declare_conflict", &[Role::Mediator], |fx, who| {
+            let tid = fx.disputed();
+            let has_conflict = false;
+            args!(fx; tid, who, has_conflict)
+        }));
+        c.push(claimed(
+            "resolve_dispute_with_reason",
+            &[Role::Mediator],
+            |fx, who| {
+                let tid = fx.disputed();
+                let bps = 5_000u32;
+                let reason = fx.text("QmMatrixReason");
+                args!(fx; tid, who, bps, reason)
+            },
+        ));
         c.push(claimed("pause", &[Role::Guardian], |fx, who| {
             args!(fx; who)
         }));

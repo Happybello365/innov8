@@ -400,6 +400,61 @@ pub struct ManifestSubmittedEvent {
     pub timestamp: u64,
 }
 
+/// Emitted when a mediator commits to the reason for a ruling made alone (#684).
+/// Quorum votes carry theirs on `DisputeVoteCastEvent`.
+#[contractevent(topics = ["MEDRSN"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecisionReasonEvent {
+    pub trade_id: u64,
+    pub mediator: Address,
+    pub seller_gets_bps: u32,
+    pub reason_hash: String,
+    pub decided_at: u64,
+    pub schema_version: u32,
+}
+
+/// Emitted when a mediator declares whether they have a conflict (#685).
+#[contractevent(topics = ["CNFDCL"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConflictDeclaredEvent {
+    pub trade_id: u64,
+    pub mediator: Address,
+    pub has_conflict: bool,
+    pub declared_at: u64,
+    pub schema_version: u32,
+}
+
+/// Emitted when the admin changes what mediators must record (#684, #685).
+#[contractevent(topics = ["DSPPOL"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DisputePolicyUpdatedEvent {
+    pub require_reason: bool,
+    pub require_declaration: bool,
+    pub schema_version: u32,
+}
+
+/// Emitted when a cooperative approves or removes a member wallet (#686).
+#[contractevent(topics = ["COOPMB"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CooperativeMemberEvent {
+    pub cooperative: Address,
+    pub member: Address,
+    pub approved: bool,
+    pub schema_version: u32,
+}
+
+/// Emitted when a trade's buyer or seller is replaced before funding (#687).
+#[contractevent(topics = ["PTCHG"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParticipantReplacedEvent {
+    pub trade_id: u64,
+    pub previous: Address,
+    /// The trade's buyer and seller after the change.
+    pub buyer: Address,
+    pub seller: Address,
+    pub schema_version: u32,
+}
+
 /// Emitted when a mediator address is added to the registry by the admin.
 #[contractevent(topics = ["MEDADD"])]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -801,6 +856,38 @@ pub struct DisputeRecord {
     pub disputed_at: u64,
 }
 
+/// What mediators must record before ruling on a dispute (#684, #685).
+///
+/// Both requirements are off until an admin turns them on, so an upgrade alone
+/// does not stop existing clients from resolving disputes.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DisputePolicy {
+    /// A mediator ruling alone must use `resolve_dispute_with_reason`.
+    pub require_reason: bool,
+    /// Mediators must call `declare_conflict` before voting or ruling.
+    pub require_declaration: bool,
+}
+
+/// The committed reason behind a ruling made by one mediator (#684).
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecisionReason {
+    pub mediator: Address,
+    pub seller_gets_bps: u32,
+    /// IPFS CID or hash of the written reason; the text stays off-chain.
+    pub reason_hash: String,
+    pub decided_at: u64,
+}
+
+/// A mediator's signed conflict declaration for one dispute (#685).
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConflictDeclaration {
+    pub has_conflict: bool,
+    pub declared_at: u64,
+}
+
 /// Record of a video proof submitted for a trade.
 /// Only one video proof is allowed per trade (stored under DataKey::VideoProof).
 #[contracttype]
@@ -963,6 +1050,22 @@ pub enum DataKey {
     PauseMetadata,
 }
 
+/// Storage keys added after `DataKey` neared Soroban's limit of 50 variants per
+/// enum. Keys are encoded by variant name, so names must not repeat any in
+/// `DataKey`.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AuxDataKey {
+    /// Admin-configured `DisputePolicy`. Absent means nothing is required.
+    DisputePolicy,
+    /// `DecisionReason` for a trade ruled on by one mediator (#684).
+    DecisionReason(u64),
+    /// `ConflictDeclaration` for a (trade, mediator) pair (#685).
+    ConflictDeclaration(u64, Address),
+    /// Present when a (cooperative, member) pair is approved (#686).
+    CooperativeMember(Address, Address),
+}
+
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReleaseTranche {
@@ -1048,6 +1151,14 @@ impl EscrowContract {
         }
     }
 
+    /// [`Self::bump_persistent_if_present`] for `AuxDataKey` entries.
+    fn bump_aux_if_present(env: &Env, key: &AuxDataKey) {
+        let storage = env.storage().persistent();
+        if storage.has(key) {
+            storage.extend_ttl(key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
+        }
+    }
+
     /// Extend every persistent record that belongs to `trade_id`, so no
     /// dispute-relevant record (evidence, manifest, video proof, votes, ...)
     /// expires before the trade itself does. Absent keys are skipped.
@@ -1064,6 +1175,7 @@ impl EscrowContract {
         Self::bump_persistent_if_present(env, &DataKey::ClawbackTotal(trade_id));
         Self::bump_persistent_if_present(env, &DataKey::ExtensionCount(trade_id));
         Self::bump_persistent_if_present(env, &DataKey::OriginalDeadline(trade_id));
+        Self::bump_aux_if_present(env, &AuxDataKey::DecisionReason(trade_id));
 
         let evidence_key = DataKey::EvidenceList(trade_id);
         if let Some(list) = env
@@ -2511,6 +2623,132 @@ impl EscrowContract {
         Self::bump_trade_ttl(&env, trade_id);
     }
 
+
+    /// Replace the buyer or seller of a trade that has not been funded (#687).
+    ///
+    /// The buyer, the seller and the replacement must all sign: the change
+    /// alters who each side is trading with. Once any funds are held for the
+    /// trade its participants are frozen, because settlement pays the
+    /// addresses stored on it.
+    pub fn replace_participant(
+        env: Env,
+        trade_id: u64,
+        current: Address,
+        replacement: Address,
+    ) {
+        Self::assert_not_paused(&env);
+        let key = DataKey::Trade(trade_id);
+        let mut trade: Trade = Self::load_trade(&env, &key);
+        trade.buyer.require_auth();
+        trade.seller.require_auth();
+
+        assert!(
+            matches!(trade.status, TradeStatus::Created),
+            "Participants are frozen once the trade is funded"
+        );
+        // A pending path payment already holds the buyer's source tokens.
+        assert!(
+            !env.storage()
+                .persistent()
+                .has(&DataKey::PathPaymentIntent(trade_id)),
+            "Participants are frozen while a path payment is pending"
+        );
+        assert!(
+            current == trade.buyer || current == trade.seller,
+            "current is not a participant in this trade"
+        );
+        assert!(
+            replacement != trade.buyer && replacement != trade.seller,
+            "replacement is already a participant in this trade"
+        );
+        replacement.require_auth();
+
+        if current == trade.buyer {
+            trade.buyer = replacement.clone();
+        } else {
+            trade.seller = replacement.clone();
+        }
+        trade.updated_at = env.ledger().timestamp();
+        Self::save_trade(&env, &key, &trade);
+        Self::record_trade_event(
+            &env,
+            trade_id,
+            "participant_replaced",
+            replacement,
+            "participant replaced before funding",
+        );
+        ParticipantReplacedEvent {
+            trade_id,
+            previous: current,
+            buyer: trade.buyer,
+            seller: trade.seller,
+            schema_version: EVENT_SCHEMA_VERSION,
+        }
+        .publish(&env);
+    }
+
+    /// Approve or remove a wallet that may submit records for `cooperative` (#686).
+    ///
+    /// Only the cooperative's own wallet can change its members. An approved
+    /// member may submit the delivery manifest and dispute evidence on trades
+    /// where the cooperative is a party, and nothing else: funding, delivery
+    /// confirmation, release, refund, cancellation and disputes still need the
+    /// cooperative's signature.
+    pub fn set_cooperative_member(
+        env: Env,
+        cooperative: Address,
+        member: Address,
+        approved: bool,
+    ) {
+        cooperative.require_auth();
+        assert!(
+            member != cooperative,
+            "A cooperative cannot be its own member"
+        );
+
+        let key = AuxDataKey::CooperativeMember(cooperative.clone(), member.clone());
+        if approved {
+            env.storage().persistent().set(&key, &true);
+            Self::bump_aux_if_present(&env, &key);
+        } else {
+            env.storage().persistent().remove(&key);
+        }
+        CooperativeMemberEvent {
+            cooperative,
+            member,
+            approved,
+            schema_version: EVENT_SCHEMA_VERSION,
+        }
+        .publish(&env);
+    }
+
+    /// Whether `member` may submit records for `cooperative` (#686).
+    pub fn is_cooperative_member(env: Env, cooperative: Address, member: Address) -> bool {
+        env.storage()
+            .persistent()
+            .has(&AuxDataKey::CooperativeMember(cooperative, member))
+    }
+
+    /// The trade party `caller` is an approved member of, if any (#686).
+    /// A wallet approved by both sides cannot act for either.
+    fn party_represented_by(env: &Env, trade: &Trade, caller: &Address) -> Option<Address> {
+        let for_buyer =
+            Self::is_cooperative_member(env.clone(), trade.buyer.clone(), caller.clone());
+        let for_seller =
+            Self::is_cooperative_member(env.clone(), trade.seller.clone(), caller.clone());
+        assert!(
+            !(for_buyer && for_seller),
+            "Caller is a member of both trade parties"
+        );
+        if for_buyer {
+            Some(trade.buyer.clone())
+        } else if for_seller {
+            Some(trade.seller.clone())
+        } else {
+            None
+        }
+    }
+
     pub fn deposit(env: Env, trade_id: u64) {
         Self::assert_not_paused(&env);
         let key = DataKey::Trade(trade_id);
@@ -3567,6 +3805,176 @@ impl EscrowContract {
             .get(&DataKey::DisputeData(trade_id))
     }
 
+    /// What mediators must record before ruling (#684, #685).
+    pub fn get_dispute_policy(env: Env) -> DisputePolicy {
+        env.storage()
+            .instance()
+            .get(&AuxDataKey::DisputePolicy)
+            .unwrap_or(DisputePolicy {
+                require_reason: false,
+                require_declaration: false,
+            })
+    }
+
+    /// Set what mediators must record before ruling. Admin only (#684, #685).
+    ///
+    /// Applies to open disputes too. Votes already cast still count.
+    pub fn set_dispute_policy(env: Env, require_reason: bool, require_declaration: bool) {
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .expect("Not initialized");
+        admin.require_auth();
+
+        env.storage().instance().set(
+            &AuxDataKey::DisputePolicy,
+            &DisputePolicy {
+                require_reason,
+                require_declaration,
+            },
+        );
+        DisputePolicyUpdatedEvent {
+            require_reason,
+            require_declaration,
+            schema_version: EVENT_SCHEMA_VERSION,
+        }
+        .publish(&env);
+        Self::bump_instance_ttl(&env);
+    }
+
+    /// Declare whether the calling mediator has a conflict of interest in a
+    /// dispute (#685).
+    ///
+    /// Declaring a conflict bars the mediator from voting or ruling on that
+    /// dispute, whether or not declarations are required. A "no conflict"
+    /// declaration can later be changed to a conflict, never the reverse.
+    pub fn declare_conflict(env: Env, trade_id: u64, mediator: Address, has_conflict: bool) {
+        let mediator = Self::require_mediator(&env, mediator);
+        let trade: Trade = Self::load_trade(&env, &DataKey::Trade(trade_id));
+        assert!(
+            matches!(trade.status, TradeStatus::Disputed),
+            "Trade must be in Disputed status"
+        );
+        if !has_conflict {
+            assert!(
+                mediator != trade.buyer
+                    && mediator != trade.seller
+                    && Self::party_represented_by(&env, &trade, &mediator).is_none(),
+                "Mediator is connected to a trade party and must declare a conflict"
+            );
+        }
+        if let Some(previous) =
+            Self::get_conflict_declaration(env.clone(), trade_id, mediator.clone())
+        {
+            assert!(
+                has_conflict && !previous.has_conflict,
+                "Conflict declaration already made"
+            );
+        }
+        assert!(
+            !Self::get_dispute_votes(env.clone(), trade_id)
+                .iter()
+                .any(|vote| vote.mediator == mediator),
+            "Mediator has already voted on this dispute"
+        );
+
+        let now = env.ledger().timestamp();
+        let key = AuxDataKey::ConflictDeclaration(trade_id, mediator.clone());
+        env.storage().persistent().set(
+            &key,
+            &ConflictDeclaration {
+                has_conflict,
+                declared_at: now,
+            },
+        );
+        Self::bump_aux_if_present(&env, &key);
+        ConflictDeclaredEvent {
+            trade_id,
+            mediator,
+            has_conflict,
+            declared_at: now,
+            schema_version: EVENT_SCHEMA_VERSION,
+        }
+        .publish(&env);
+    }
+
+    /// A mediator's conflict declaration for a dispute, if any (#685).
+    pub fn get_conflict_declaration(
+        env: Env,
+        trade_id: u64,
+        mediator: Address,
+    ) -> Option<ConflictDeclaration> {
+        env.storage()
+            .persistent()
+            .get(&AuxDataKey::ConflictDeclaration(trade_id, mediator))
+    }
+
+    /// Panics if `mediator` declared a conflict on this dispute, or has made no
+    /// declaration while one is required (#685).
+    fn assert_no_conflict(env: &Env, trade_id: u64, mediator: &Address) {
+        match Self::get_conflict_declaration(env.clone(), trade_id, mediator.clone()) {
+            Some(declaration) => assert!(
+                !declaration.has_conflict,
+                "Mediator has declared a conflict on this dispute"
+            ),
+            None => assert!(
+                !Self::get_dispute_policy(env.clone()).require_declaration,
+                "Mediator must declare conflicts before ruling"
+            ),
+        }
+    }
+
+    /// Resolve a dispute alone and commit to the reason for the ruling (#684).
+    ///
+    /// Same rules and payouts as [`EscrowContract::resolve_dispute`].
+    /// `reason_hash` is an IPFS CID or digest of the written reason, 1 to
+    /// `MAX_HASH_LEN` bytes. It is stored with the ruling and cannot change.
+    pub fn resolve_dispute_with_reason(
+        env: Env,
+        trade_id: u64,
+        mediator: Address,
+        seller_gets_bps: u32,
+        reason_hash: String,
+    ) {
+        let mediator = Self::require_mediator(&env, mediator);
+        assert!(!reason_hash.is_empty(), "reason_hash must not be empty");
+        assert!(
+            reason_hash.len() <= MAX_HASH_LEN,
+            "reason_hash exceeds max length"
+        );
+        Self::rule_alone(&env, trade_id, seller_gets_bps, mediator.clone());
+
+        let now = env.ledger().timestamp();
+        let key = AuxDataKey::DecisionReason(trade_id);
+        env.storage().persistent().set(
+            &key,
+            &DecisionReason {
+                mediator: mediator.clone(),
+                seller_gets_bps,
+                reason_hash: reason_hash.clone(),
+                decided_at: now,
+            },
+        );
+        Self::bump_aux_if_present(&env, &key);
+        DecisionReasonEvent {
+            trade_id,
+            mediator,
+            seller_gets_bps,
+            reason_hash,
+            decided_at: now,
+            schema_version: EVENT_SCHEMA_VERSION,
+        }
+        .publish(&env);
+    }
+
+    /// The committed reason for a ruling made by one mediator, if any (#684).
+    pub fn get_decision_reason(env: Env, trade_id: u64) -> Option<DecisionReason> {
+        env.storage()
+            .persistent()
+            .get(&AuxDataKey::DecisionReason(trade_id))
+    }
+
     /// Resolve a disputed trade with loss-sharing payouts.
     /// Only the registered mediator may call this.
     ///
@@ -3629,6 +4037,9 @@ impl EscrowContract {
     /// - The trade value is at or above the quorum threshold
     ///   (`"Trade value requires a mediator quorum; use cast_dispute_vote"`).
     /// - The trade does not exist or is not in `Disputed` status.
+    /// - The dispute policy requires a reason; use
+    ///   [`EscrowContract::resolve_dispute_with_reason`] (#684).
+    /// - The mediator declared a conflict, or has not declared when required (#685).
     /// - A payout would be negative or would break cNGN conservation
     ///   (internal invariant; indicates a bug).
     ///
@@ -3640,7 +4051,16 @@ impl EscrowContract {
     pub fn resolve_dispute(env: Env, trade_id: u64, mediator: Address, seller_gets_bps: u32) {
         // 1. Verify caller is the registered mediator
         let mediator = Self::require_mediator(&env, mediator);
+        assert!(
+            !Self::get_dispute_policy(env.clone()).require_reason,
+            "A decision reason is required; use resolve_dispute_with_reason"
+        );
+        Self::rule_alone(&env, trade_id, seller_gets_bps, mediator);
+    }
 
+    /// Checks shared by both single-mediator paths, then settlement. Callers
+    /// must already have authorized `mediator`.
+    fn rule_alone(env: &Env, trade_id: u64, seller_gets_bps: u32, mediator: Address) {
         assert!(
             seller_gets_bps <= BPS_DIVISOR_U32,
             "seller_gets_bps must be <= 10_000"
@@ -3651,8 +4071,9 @@ impl EscrowContract {
             !Self::requires_quorum(env.clone(), trade_id),
             "Trade value requires a mediator quorum; use cast_dispute_vote"
         );
+        Self::assert_no_conflict(env, trade_id, &mediator);
 
-        Self::settle_dispute(&env, trade_id, seller_gets_bps, mediator);
+        Self::settle_dispute(env, trade_id, seller_gets_bps, mediator);
     }
 
     /// Apply a decided dispute outcome: compute the split, move the funds, and
@@ -3931,6 +4352,7 @@ impl EscrowContract {
     /// - The trade does not require quorum (use `resolve_dispute`).
     /// - This mediator has already voted.
     /// - `rationale_hash` is empty or oversized.
+    /// - The mediator declared a conflict, or has not declared when required (#685).
     ///
     /// # Parameters
     ///
@@ -3992,6 +4414,7 @@ impl EscrowContract {
             config.enabled && trade.amount >= config.value_threshold,
             "Trade does not require a mediator quorum; use resolve_dispute"
         );
+        Self::assert_no_conflict(&env, trade_id, &mediator);
 
         let now = env.ledger().timestamp();
         let mut state = Self::quorum_state(&env, trade_id).unwrap_or(QuorumState {
@@ -4338,10 +4761,22 @@ impl EscrowContract {
         let is_party = caller == trade.buyer || caller == trade.seller;
         let is_mediator = Self::is_mediator(env.clone(), caller.clone());
 
-        assert!(
-            is_party || is_mediator,
-            "Only buyer, seller, or mediator can submit evidence"
-        );
+        // A cooperative member's evidence is recorded as the cooperative's, so
+        // adding members does not raise the per-party cap (#686).
+        let submitter = if is_party || is_mediator {
+            caller.clone()
+        } else {
+            let party = Self::party_represented_by(&env, &trade, &caller)
+                .expect("Only buyer, seller, or mediator can submit evidence");
+            Self::record_trade_event(
+                &env,
+                trade_id,
+                "evidence_by_member",
+                caller,
+                "evidence submitted by cooperative member",
+            );
+            party
+        };
 
         // Get existing evidence list or create new one
         let evidence_key = DataKey::EvidenceList(trade_id);
@@ -4355,7 +4790,7 @@ impl EscrowContract {
         // get_max_evidence_per_party (#272) so off-chain clients never drift.
         let caller_count = evidence_list
             .iter()
-            .filter(|r| r.submitter == caller)
+            .filter(|r| r.submitter == submitter)
             .count() as u32;
         assert!(
             caller_count < Self::get_max_evidence_per_party(env.clone()),
@@ -4365,7 +4800,7 @@ impl EscrowContract {
         // Create new evidence record
         let now = env.ledger().timestamp();
         let record = EvidenceRecord {
-            submitter: caller.clone(),
+            submitter: submitter.clone(),
             ipfs_hash: ipfs_hash.clone(),
             description_hash: description_hash.clone(),
             submitted_at: now,
@@ -4386,12 +4821,12 @@ impl EscrowContract {
         let legacy_bytes = Bytes::new(&env);
         env.storage()
             .persistent()
-            .set(&DataKey::Evidence(trade_id, caller.clone()), &legacy_bytes);
+            .set(&DataKey::Evidence(trade_id, submitter.clone()), &legacy_bytes);
         Self::bump_trade_ttl(&env, trade_id);
 
         EvidenceSubmittedEvent {
             trade_id,
-            submitter: caller,
+            submitter,
             evidence_hash: legacy_bytes,
         }
         .publish(&env);
@@ -4584,7 +5019,9 @@ impl EscrowContract {
     }
 
     /// Submit hashed delivery manifest fields for a funded trade.
-    /// Only seller may submit, and only once per trade.
+    /// Only the seller, or a member wallet the seller approved with
+    /// `set_cooperative_member`, may submit, and only once per trade. `seller` is
+    /// the submitting wallet; the record always names the trade's seller (#686).
     pub fn submit_manifest(
         env: Env,
         trade_id: u64,
@@ -4617,7 +5054,14 @@ impl EscrowContract {
             matches!(trade.status, TradeStatus::Funded),
             "Trade must be funded"
         );
-        assert!(seller == trade.seller, "Only seller can submit manifest");
+        if seller != trade.seller {
+            assert!(
+                seller != trade.buyer
+                    && Self::party_represented_by(&env, &trade, &seller)
+                        == Some(trade.seller.clone()),
+                "Only seller can submit manifest"
+            );
+        }
 
         let manifest_key = DataKey::Manifest(trade_id);
         assert!(
@@ -4625,8 +5069,18 @@ impl EscrowContract {
             "Manifest already submitted"
         );
 
+        if seller != trade.seller {
+            Self::record_trade_event(
+                &env,
+                trade_id,
+                "manifest_by_member",
+                seller,
+                "manifest submitted by cooperative member",
+            );
+        }
+
         let record = DeliveryManifestRecord {
-            seller: seller.clone(),
+            seller: trade.seller.clone(),
             driver_name_hash: driver_name_hash.clone(),
             driver_id_hash: driver_id_hash.clone(),
             submitted_at: env.ledger().timestamp(),
@@ -4639,7 +5093,7 @@ impl EscrowContract {
 
         ManifestSubmittedEvent {
             trade_id,
-            seller,
+            seller: trade.seller,
             driver_name_hash,
             driver_id_hash,
             timestamp: env.ledger().timestamp(),
