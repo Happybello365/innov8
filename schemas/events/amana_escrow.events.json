@@ -839,6 +839,126 @@
           "type": "u32"
         }
       ]
+    },
+    {
+      "name": "SettlementReceipt",
+      "rustStruct": "SettlementReceiptEvent",
+      "topics": [
+        "SETRCP"
+      ],
+      "fields": [
+        {
+          "name": "trade_id",
+          "type": "u64"
+        },
+        {
+          "name": "outcome",
+          "type": "SettlementOutcome"
+        },
+        {
+          "name": "token",
+          "type": "Address"
+        },
+        {
+          "name": "seller_amount",
+          "type": "i128"
+        },
+        {
+          "name": "buyer_refund",
+          "type": "i128"
+        },
+        {
+          "name": "fee_amount",
+          "type": "i128"
+        },
+        {
+          "name": "clawed_back",
+          "type": "i128"
+        },
+        {
+          "name": "total_amount",
+          "type": "i128"
+        },
+        {
+          "name": "settled_at",
+          "type": "u64"
+        },
+        {
+          "name": "schema_version",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "MilestoneAmendmentProposed",
+      "rustStruct": "MilestoneAmendmentProposedEvent",
+      "topics": [
+        "MSPROP"
+      ],
+      "fields": [
+        {
+          "name": "trade_id",
+          "type": "u64"
+        },
+        {
+          "name": "proposer",
+          "type": "Address"
+        },
+        {
+          "name": "milestones",
+          "type": "Vec<i128>"
+        },
+        {
+          "name": "schema_version",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "MilestonesAmended",
+      "rustStruct": "MilestonesAmendedEvent",
+      "topics": [
+        "MSAMND"
+      ],
+      "fields": [
+        {
+          "name": "trade_id",
+          "type": "u64"
+        },
+        {
+          "name": "accepted_by",
+          "type": "Address"
+        },
+        {
+          "name": "milestones",
+          "type": "Vec<i128>"
+        },
+        {
+          "name": "schema_version",
+          "type": "u32"
+        }
+      ]
+    },
+    {
+      "name": "MilestoneProposalCancelled",
+      "rustStruct": "MilestoneProposalCancelledEvent",
+      "topics": [
+        "MSCNCL"
+      ],
+      "fields": [
+        {
+          "name": "trade_id",
+          "type": "u64"
+        },
+        {
+          "name": "cancelled_by",
+          "type": "Address"
+        },
+        {
+          "name": "schema_version",
+          "type": "u32"
+        }
+      ]
     }
   ]
 }
