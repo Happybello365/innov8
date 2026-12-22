@@ -91,6 +91,19 @@ npm run test:visual
 npm run test:visual:update
 ```
 
+## Pilot cooperative activation
+
+Pilot cooperatives use the frontend to activate their account before trading. The user-facing flow is:
+
+1. **Connect wallet** — the participant connects a Stellar wallet (e.g. Freighter) from the activation page. The frontend never asks for, stores, or transmits a secret key or seed phrase; signing happens inside the wallet extension.
+2. **Confirm public address** — the participant reviews and confirms the public wallet address shown by the wallet. Only the public address is shared with the backend.
+3. **Complete minimal profile** — the participant supplies only the fields required for cooperative eligibility (cooperative name and contact details). No unnecessary personal data is requested, and nothing beyond what the README's data-minimization guidance allows is collected.
+4. **Activated dashboard state** — once the profile is saved and the backend confirms activation, the participant lands on the activated dashboard.
+
+**Completion point:** the workflow is complete when the participant reaches the activated dashboard state and the coordinator confirms the cooperative is listed as active. Until then, the account remains pending and cannot create or fund escrows.
+
+Coordinator and participant responsibilities, wallet safety, privacy, and dispute-escalation expectations are defined in the root [Cooperative account activation runbook](../docs/runbooks/cooperative-account-activation.md) and the [pilot checklist](../docs/runbooks/cooperative-account-activation.md#pilot-checklist). This section documents the existing frontend behavior only; no frontend code or configuration changed as part of this runbook.
+
 ## Notes
 
 - `app/` contains the Next.js application and page routing.

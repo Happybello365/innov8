@@ -186,6 +186,57 @@ read through `useResponsiveLayout()`:
   720dp and centre it instead of stretching edge to edge.
 - **Phones:** unchanged.
 
+## Pilot cooperative activation
+
+The end-to-end pilot runbook lives in the repository root at
+[`docs/pilot-cooperative-activation.md`](../docs/pilot-cooperative-activation.md).
+This section covers only what the mobile client does during activation.
+
+**Coordinator (field coordinator) responsibilities**
+
+- Confirm the cooperative is eligible and has been onboarded by the pilot
+  coordinator before starting; the mobile app does not grant eligibility.
+- Connect the participant's wallet (Stellar Freighter) on the device and verify
+  the displayed public key with the participant. Never ask for, type, or store a
+  secret key or recovery phrase in the app, in chat, or on paper.
+- Collect only the minimum participant details required by the activation form
+  (display name, cooperative, contact channel). Do not record ID numbers,
+  addresses, or other personal data that the runbook does not require.
+- Walk the participant through the activation steps and confirm each one on the
+  device.
+
+**Participant responsibilities**
+
+- Keep their own wallet credentials; the coordinator never needs them.
+- Review the activation summary shown on screen and confirm it is correct.
+- Know the escalation path: if a dispute or a stuck activation arises, stop and
+  contact the pilot coordinator or the assigned mediator rather than retrying
+  payments or sharing credentials.
+
+**Offline behavior during activation**
+
+Activation steps that depend on the network (wallet balance/account lookup,
+submitting the activation request, and any on-chain confirmation) follow the
+same guard pattern as the admin actions described under
+[Offline handling](#offline-handling): when `useNetworkStatus()` reports
+`isOffline: true`, those controls are disabled with
+`accessibilityState={{ disabled: true }}` and an inline explanation is shown
+next to them. Nothing is queued or retried automatically — the coordinator
+waits until connectivity returns and then re-runs the step. Read-only screens
+continue to serve cached data through `offlineService`.
+
+**Completion point**
+
+Activation is complete when the participant's wallet is connected, the
+activation request has been submitted successfully while online, and the
+confirmation is visible on the device. At that point the coordinator records
+completion in the pilot tracker and hands the participant over to normal trade
+flows. Anything short of that (offline, failed submission, unverified wallet) is
+not complete.
+
+**Scope note:** this section is documentation only. No mobile behavior,
+screens, or configuration changed as part of the activation runbook.
+
 ## Backend integration
 
 This mobile client integrates with the Amana backend API described in the monorepo documentation.

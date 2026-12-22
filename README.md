@@ -225,9 +225,13 @@ Pilot participants use the standard stack described above. Recommended setup:
 - **Backend:** managed by the innov8 team; cooperatives do not run their own backend in the pilot.
 - **Contracts:** deployed by the innov8 team on the pilot network; cooperatives do not deploy contracts.
 
+Once the environment and wallet are ready, follow the [Cooperative Account Activation Runbook](#4-cooperative-account-activation-runbook-pilot) to activate accounts.
+
 Copy the relevant `.env.example` files as described in the setup sections above. Never commit `.env` files, seed phrases, or private keys. Report suspected secret exposure per [SECURITY.md](./SECURITY.md).
 
 ### 3. Wallet Setup
+
+> Activation steps that follow wallet setup are in the [Cooperative Account Activation Runbook](#4-cooperative-account-activation-runbook-pilot).
 
 1. Install [Freighter](https://www.freighter.app/) or use [Albedo](https://albedo.link/).
 2. Create a dedicated wallet per cooperative entity (not a personal wallet).
@@ -238,6 +242,71 @@ Copy the relevant `.env.example` files as described in the setup sections above.
 Do not share recovery phrases with anyone, including innov8 staff. Support will never ask for a recovery phrase or private key.
 
 For step-by-step testnet wallet creation, funding, network selection, and reset procedures, see the [Stellar Testnet Pilot Wallet Guide](./docs/stellar-testnet-pilot-wallet.md).
+
+### 4. Cooperative Account Activation Runbook (Pilot)
+
+This runbook covers activating a cooperative's accounts once eligibility has been confirmed in §1 and the wallet has been set up in §3. It is documentation only: it does not change application, contract, or configuration behavior. Wallet safety rules from §3, privacy expectations from the [Mediator Decision-Making Guide](#️-mediator-decision-making-guide), and escalation paths from the [Architecture ownership map](#architecture-ownership-map) apply throughout.
+
+#### 4.1 Activation completion point
+
+Activation is **complete** when all of the following are true:
+
+1. The coordinator has confirmed the cooperative's wallet address is allowlisted for the pilot.
+2. The participant has connected that wallet to the pilot frontend (or mobile app) and sees the pilot dashboard.
+3. The dashboard shows **no pending activation tasks** for the participant.
+
+Until all three are true, the account is considered *in activation* and support should treat it as such.
+
+#### 4.2 Coordinator responsibilities
+
+- Verify eligibility (§1) with the innov8 team before provisioning anything.
+- Provision and allowlist the cooperative's dedicated wallet address (§3, step 5).
+- Confirm the pilot backend, frontend, and mobile endpoints (§2) are the ones participants will use.
+- Record a single named point of contact for support and dispute escalation.
+- **Never** request, collect, or store recovery phrases or private keys — from participants or anyone else.
+- Escalate disputes and conflicts of interest per the [Mediator Decision-Making Guide](#️-mediator-decision-making-guide); do not attempt to resolve them informally.
+- Collect only the minimum participant details needed to activate the account (see §4.4).
+
+#### 4.3 Participant responsibilities
+
+- Create a dedicated cooperative wallet (not a personal wallet) and back up the recovery phrase offline (§3).
+- Connect the wallet to the pilot frontend and confirm the public address shown matches the allowlisted address.
+- Complete the profile using **only the required fields**; optional fields may be left blank.
+- Report issues through the named point of contact or the team's existing channels — never by sharing secrets or unnecessary personal data.
+
+#### 4.4 Privacy and data minimization
+
+- Activation requests only the fields the platform requires to operate the account. Do not send recovery phrases, private keys, ID documents, or full contact details through chat, email, or issue trackers.
+- Share only the trade identifier, dispute state, and evidence references when escalating, as described in the Mediator Decision-Making Guide.
+- Report suspected secret exposure or data leaks per [SECURITY.md](./SECURITY.md).
+
+#### 4.5 User-facing behavior and operational configuration
+
+- **Pilot endpoints:** participants use the pilot backend endpoint configured for the frontend and mobile builds; cooperatives do not run their own backend or deploy contracts (§2).
+- **Feature flags:** pilot-only capabilities are enabled through the existing environment configuration; no new flags are introduced by this runbook. Follow the `.env.example` files referenced in the setup sections.
+- **Support contact:** the coordinator's named point of contact is the first line for activation questions; security issues go through [SECURITY.md](./SECURITY.md), and disputes follow the Mediator Decision-Making Guide.
+- **No behavior change:** this runbook documents an operational process only. Application, contract, and configuration behavior is unchanged.
+
+#### 4.6 Pilot-ready activation checklist
+
+- [ ] Eligibility confirmed with the innov8 team (§1).
+- [ ] Dedicated cooperative wallet created and recovery phrase backed up offline (§3).
+- [ ] Wallet address registered and allowlisted by the coordinator.
+- [ ] Pilot backend, frontend, and mobile endpoints confirmed (§2).
+- [ ] Named point of contact recorded for support and escalation.
+- [ ] Participant connected the wallet and sees the pilot dashboard.
+- [ ] Dashboard shows no pending activation tasks.
+- [ ] No recovery phrase, private key, or unnecessary personal data was requested or shared during activation.
+
+#### 4.7 Representative scenario test
+
+Use this scenario to confirm a participant can complete activation end to end:
+
+1. A pilot coordinator confirms a cooperative meets the eligibility criteria and records a point of contact.
+2. The participant creates a dedicated cooperative wallet, backs up the recovery phrase offline, and shares **only the public address** with the coordinator.
+3. The coordinator allowlists the address and confirms the pilot endpoints.
+4. The participant connects the wallet, completes the profile with only the required fields, and lands on the pilot dashboard with no pending activation tasks.
+5. **Pass criteria:** activation is complete per §4.1, and at no point was a recovery phrase, private key, or unnecessary personal data requested or shared. If any step fails, the participant reports it to the point of contact rather than retrying with altered parameters.
 
 ---
 

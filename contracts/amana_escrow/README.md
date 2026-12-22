@@ -157,3 +157,16 @@ Run the same check locally from the repository root:
 ```bash
 bash scripts/check-contract-deployment-safety.sh
 ```
+
+## Cooperative account activation (pilot)
+
+Cooperative account activation is an **off-chain pilot workflow** documented in
+the root [Cooperative Account Activation Runbook](../../docs/pilot/cooperative-account-activation.md).
+Cooperatives do not deploy or initialize this contract: the innov8 team deploys
+and initializes the pilot contract, and cooperatives only complete the
+coordinator/participant steps described in the runbook (eligibility, wallet
+safety, privacy, and dispute-escalation expectations).
+
+This workflow requires no contract changes. Contract behavior, `DataKey`
+storage layout, and the storage compatibility contract described above are
+unchanged.

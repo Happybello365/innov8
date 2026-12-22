@@ -110,7 +110,35 @@ How trade evidence (Proof-of-Delivery videos, photos, documents) is collected,
 pinned to IPFS via Pinata, retained, deleted, and shared during disputes is
 documented in [`docs/evidence-data-lifecycle.md`](docs/evidence-data-lifecycle.md).
 
+## Pilot Cooperative Activation
+
+The end-to-end process for onboarding a pilot cooperative — coordinator and
+participant responsibilities, wallet safety rules, privacy/data-minimization
+expectations, mediator escalation, and the completion criteria — is documented
+in the root runbook: [`../docs/pilot-cooperative-activation.md`](../docs/pilot-cooperative-activation.md).
+
+Operational configuration for coordinators and operators:
+
+- **Pilot API endpoint**: the versioned base URL (e.g. `https://<pilot-host>/api/v1`)
+  exposed by this service; confirm the active version in
+  [`docs/api-versioning.md`](docs/api-versioning.md).
+- **Required environment variables**: configure the values listed in
+  `.env.example` (database/Supabase connection, Stellar network and contract
+  IDs, Pinata credentials, admin auth feature flag and allowlist). Never commit
+  secret values to the repository or share them in pilot channels.
+- **Wallet allowlist provisioning**: coordinators supply only the public wallet
+  addresses of pilot participants to operators, who add them through the
+  existing admin allowlist mechanism. No other personal data is required.
+- **Wallet safety rule**: activation never requires recovery phrases, seed
+  phrases, or private keys. Any request for them is a red flag and must be
+  escalated per the runbook.
+
+This runbook is documentation-only: backend behavior is unchanged. The
+existing admin auth regression suite (see above) remains the verification gate
+for authentication and allowlist behavior.
+
 ## Notes
+=======
 
 - `prisma/` contains schema and seed logic for the backend database.
 - `src/` contains the Express server, routes, middleware, services, and docs.
