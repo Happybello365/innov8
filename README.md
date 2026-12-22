@@ -313,6 +313,13 @@ See the [Contributor Issue Triage Guide](./docs/contributor-issue-triage.md)
 for issue labels, area ownership, severity and response targets, and the
 stale-issue policy before claiming or triaging an issue.
 
+### Workflow guides
+
+- [API Examples: Multi-Milestone Trades](./docs/multi-milestone-trades-api.md)
+- [Mobile Field Workflow Setup](./docs/mobile-field-workflow.md)
+- [Accessibility Support Statement](./docs/accessibility.md)
+- [Data Retention Schedule: Trade Records](./docs/trade-data-retention.md)
+
 ### Admin route development
 
 #### Severity tiers and SLA targets
