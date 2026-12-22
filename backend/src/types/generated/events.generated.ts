@@ -45,6 +45,11 @@ export enum GeneratedEventType {
   MediatorWeightUpdated = "MediatorWeightUpdated",
   DeadlineExtensionBudget = "DeadlineExtensionBudget",
   ExtensionPolicyUpdated = "ExtensionPolicyUpdated",
+  DecisionReason = "DecisionReason",
+  ConflictDeclared = "ConflictDeclared",
+  DisputePolicyUpdated = "DisputePolicyUpdated",
+  CooperativeMember = "CooperativeMember",
+  ParticipantReplaced = "ParticipantReplaced",
 }
 
 /**
@@ -89,6 +94,11 @@ export const TOPIC_TO_EVENT_TYPE: Readonly<Record<string, GeneratedEventType>> =
   "MEDWGT": GeneratedEventType.MediatorWeightUpdated,
   "DEDBGT": GeneratedEventType.DeadlineExtensionBudget,
   "EXTPOL": GeneratedEventType.ExtensionPolicyUpdated,
+  "MEDRSN": GeneratedEventType.DecisionReason,
+  "CNFDCL": GeneratedEventType.ConflictDeclared,
+  "DSPPOL": GeneratedEventType.DisputePolicyUpdated,
+  "COOPMB": GeneratedEventType.CooperativeMember,
+  "PTCHG": GeneratedEventType.ParticipantReplaced,
 };
 
 /** Full topic tuple each event is published under. */
@@ -128,6 +138,11 @@ export const EVENT_TOPICS: Readonly<Record<GeneratedEventType, readonly string[]
   [GeneratedEventType.MediatorWeightUpdated]: ["MEDWGT"],
   [GeneratedEventType.DeadlineExtensionBudget]: ["DEDBGT"],
   [GeneratedEventType.ExtensionPolicyUpdated]: ["EXTPOL"],
+  [GeneratedEventType.DecisionReason]: ["MEDRSN"],
+  [GeneratedEventType.ConflictDeclared]: ["CNFDCL"],
+  [GeneratedEventType.DisputePolicyUpdated]: ["DSPPOL"],
+  [GeneratedEventType.CooperativeMember]: ["COOPMB"],
+  [GeneratedEventType.ParticipantReplaced]: ["PTCHG"],
 };
 
 /** Field names of each event, in declaration order. */
@@ -167,6 +182,11 @@ export const EVENT_FIELDS: Readonly<Record<GeneratedEventType, readonly string[]
   [GeneratedEventType.MediatorWeightUpdated]: ["mediator", "weight", "schema_version"],
   [GeneratedEventType.DeadlineExtensionBudget]: ["trade_id", "extensions_used", "extensions_remaining", "original_deadline", "extended_by_secs", "extension_secs_remaining", "schema_version"],
   [GeneratedEventType.ExtensionPolicyUpdated]: ["max_extensions", "max_total_extension_secs", "schema_version"],
+  [GeneratedEventType.DecisionReason]: ["trade_id", "mediator", "seller_gets_bps", "reason_hash", "decided_at", "schema_version"],
+  [GeneratedEventType.ConflictDeclared]: ["trade_id", "mediator", "has_conflict", "declared_at", "schema_version"],
+  [GeneratedEventType.DisputePolicyUpdated]: ["require_reason", "require_declaration", "schema_version"],
+  [GeneratedEventType.CooperativeMember]: ["cooperative", "member", "approved", "schema_version"],
+  [GeneratedEventType.ParticipantReplaced]: ["trade_id", "previous", "buyer", "seller", "schema_version"],
 };
 
 /** Payload of the `amana/initialized` event. */
@@ -437,6 +457,49 @@ export interface ExtensionPolicyUpdatedPayload {
   schema_version: number;
 }
 
+/** Payload of the `MEDRSN` event. */
+export interface DecisionReasonPayload {
+  trade_id: bigint;
+  mediator: string;
+  seller_gets_bps: number;
+  reason_hash: string;
+  decided_at: bigint;
+  schema_version: number;
+}
+
+/** Payload of the `CNFDCL` event. */
+export interface ConflictDeclaredPayload {
+  trade_id: bigint;
+  mediator: string;
+  has_conflict: boolean;
+  declared_at: bigint;
+  schema_version: number;
+}
+
+/** Payload of the `DSPPOL` event. */
+export interface DisputePolicyUpdatedPayload {
+  require_reason: boolean;
+  require_declaration: boolean;
+  schema_version: number;
+}
+
+/** Payload of the `COOPMB` event. */
+export interface CooperativeMemberPayload {
+  cooperative: string;
+  member: string;
+  approved: boolean;
+  schema_version: number;
+}
+
+/** Payload of the `PTCHG` event. */
+export interface ParticipantReplacedPayload {
+  trade_id: bigint;
+  previous: string;
+  buyer: string;
+  seller: string;
+  schema_version: number;
+}
+
 /** Payload type for a given event type. */
 export interface EventPayloadMap {
   [GeneratedEventType.Initialized]: InitializedPayload;
@@ -474,6 +537,11 @@ export interface EventPayloadMap {
   [GeneratedEventType.MediatorWeightUpdated]: MediatorWeightUpdatedPayload;
   [GeneratedEventType.DeadlineExtensionBudget]: DeadlineExtensionBudgetPayload;
   [GeneratedEventType.ExtensionPolicyUpdated]: ExtensionPolicyUpdatedPayload;
+  [GeneratedEventType.DecisionReason]: DecisionReasonPayload;
+  [GeneratedEventType.ConflictDeclared]: ConflictDeclaredPayload;
+  [GeneratedEventType.DisputePolicyUpdated]: DisputePolicyUpdatedPayload;
+  [GeneratedEventType.CooperativeMember]: CooperativeMemberPayload;
+  [GeneratedEventType.ParticipantReplaced]: ParticipantReplacedPayload;
 }
 
 /** Events that move a trade's status, and where they move it to. */
