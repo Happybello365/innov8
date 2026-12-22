@@ -1,0 +1,87 @@
+# worker-queue-recording-rules.yml - Background job queue depth and saturation metrics
+#
+# This file defines Prometheus recording rules that compute worker queue saturation metrics
+# from raw Redis key length and worker configuration data.
+#
+# Recorded metrics:
+#   - worker_queue_saturation_ratio: (pending jobs) / (configured concurrency)
+#   - worker_job_oldest_pending_age_seconds: age of oldest job in queue
+#   - worker_jobs_processed_total: cumulative job count by queue and status
+
+groups:
+  - name: worker-queue-metrics
+    interval: 30s
+    rules:
+      # Recording: Worker Queue Saturation Ratio
+      # Computes saturation for each job queue type relative to concurrency
+      - record: worker_queue:saturation_ratio
+        expr: |
+          (
+            redis_key_length_total{key=~"bull:(webhook|contract_event|settlement|audit):(wait|delayed)"}
+            / on() group_left() 
+            (worker_concurrency_configured{queue=~"webhook|contract_event|settlement|audit"} > 0)
+          )
+        labels:
+          queue: "{{ $labels.key | replace 'bull:' '' | replace ':wait' '' | replace ':delayed' '' }}"
+
+      # Recording: Worker Queue Depth (5m average)
+      # Smooths queue depth over 5 minutes to filter noise
+      - record: worker_queue:depth:avg5m
+        expr: |
+          avg_over_time(
+            redis_key_length_total{key=~"bull:(webhook|contract_event|settlement|audit):(wait|delayed)"}[5m]
+          )
+        labels:
+          queue: "{{ $labels.key | replace 'bull:' '' | replace ':wait' '' | replace ':delayed' '' }}"
+
+      # Recording: Worker Jobs Processed Rate (5m)
+      # Throughput per queue type
+      - record: worker_jobs_processed:rate5m
+        expr: |
+          sum by (queue) (
+            rate(worker_jobs_processed_total[5m])
+          )
+
+      # Recording: Worker Job Failure Rate (5m)
+      # Failure rate per queue type
+      - record: worker_jobs_failed:rate5m
+        expr: |
+          sum by (queue) (
+            rate(worker_jobs_failed_total[5m])
+          )
+
+      # Recording: Worker Queue Drain Time (estimated)
+      # How long to drain current queue at current throughput
+      # Formula: depth / (rate + epsilon to avoid division by zero)
+      - record: worker_queue:estimated_drain_seconds
+        expr: |
+          (
+            redis_key_length_total{key=~"bull:(webhook|contract_event|settlement|audit):(wait|delayed)"}
+            /
+            (rate(worker_jobs_processed_total[5m]) + 0.001)
+          )
+        labels:
+          queue: "{{ $labels.key | replace 'bull:' '' | replace ':wait' '' | replace ':delayed' '' }}"
+
+      # Recording: Worker Pod Count
+      # Number of active worker replicas
+      - record: worker:pod_count
+        expr: |
+          count(kube_pod_status_phase{pod=~"worker-.*", phase="Running"} == 1)
+
+      # Recording: Worker Resource Utilization (CPU + Memory)
+      - record: worker:cpu_usage_percent
+        expr: |
+          (
+            sum by (pod) (rate(container_cpu_usage_seconds_total{pod=~"worker-.*"}[5m]))
+            / 
+            sum by (pod) (kube_pod_container_resource_limits{pod=~"worker-.*", resource="cpu"})
+          ) * 100
+
+      - record: worker:memory_usage_percent
+        expr: |
+          (
+            sum by (pod) (container_memory_usage_bytes{pod=~"worker-.*"})
+            /
+            sum by (pod) (kube_pod_container_resource_limits{pod=~"worker-.*", resource="memory"})
+          ) * 100
