@@ -2,6 +2,7 @@ import { adminAuditApi } from "./api/adminAudit";
 import { adminStreamsApi } from "./api/adminStreams";
 import { authApi } from "./api/auth";
 import { ApiError } from "./api/client";
+import { cooperativeRolesApi } from "./api/cooperativeRoles";
 import { disputesApi } from "./api/disputes";
 import { getApiBaseUrl, getStellarNetworkPassphrase, getStellarRpcUrl } from "./api/env";
 import { reputationApi } from "./api/reputation";
