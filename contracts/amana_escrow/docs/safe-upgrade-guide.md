@@ -70,6 +70,9 @@ Complete every item before submitting the upgrade transaction.
 - [ ] `get_schema_version()` still returns `CURRENT_SCHEMA_VERSION` after the
   upgrade (verified by upgrade tests).
 
+- [ ] Trades stored before the `TradeData` envelope are migrated with
+  `migrate_trade()`; see [trade-storage-migration.md](./trade-storage-migration.md).
+
 ### 2.2 Event compatibility
 
 - [ ] Existing event topic symbols are **unchanged** (indexers identify events

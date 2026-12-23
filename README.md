@@ -239,6 +239,12 @@ Do not share recovery phrases with anyone, including innov8 staff. Support will 
 
 For step-by-step testnet wallet creation, funding, network selection, and reset procedures, see the [Stellar Testnet Pilot Wallet Guide](./docs/stellar-testnet-pilot-wallet.md).
 
+### 4. Trading guides
+
+- [Cooperative membership and role model](./docs/cooperative-membership-role-model.md)
+- [Buyer offer and counteroffer workflow](./docs/buyer-offer-counteroffer-workflow.md)
+- [Multi-milestone trade lifecycle](./docs/multi-milestone-trade-lifecycle.md)
+
 ---
 
 ## ⚖️ Mediator Decision-Making Guide
