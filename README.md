@@ -345,3 +345,7 @@ stale-issue policy before claiming or triaging an issue.
 
 See the mobile stack documentation for the list of supported offline-queueable actions.
 
+## Handsoff notes
+
+<!-- handsoff-issue-673 -->
+- #673: [Mobile] Sync conflict resolution for milestone edits
