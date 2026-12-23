@@ -345,3 +345,7 @@ stale-issue policy before claiming or triaging an issue.
 
 See the mobile stack documentation for the list of supported offline-queueable actions.
 
+## Handsoff notes
+
+<!-- handsoff-issue-672 -->
+- #672: [Mobile] Biometric unlock preference management
