@@ -355,6 +355,10 @@ mod auth_matrix_exhaustive_tests {
         c.push(stored("disallow_asset", ADMIN_ONLY, |fx, _| {
             args!(fx; fx.f.token_id)
         }));
+        c.push(stored("migrate_trade", ADMIN_ONLY, |fx, _| {
+            let tid = fx.created();
+            args!(fx; tid)
+        }));
         c.push(stored("update_fee_bps", ADMIN_ONLY, |fx, _| {
             let fee = 200u32;
             args!(fx; fee)
