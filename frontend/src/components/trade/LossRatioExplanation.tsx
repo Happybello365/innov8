@@ -32,6 +32,12 @@ export interface LossRatioExplanationProps {
   /** Seller's loss share in basis points (0–10 000). */
   sellerLossBps: number;
   /**
+   * Platform fee in basis points (0–10 000). When provided, the fee is
+   * deducted from the trade value before the loss split is applied, matching
+   * the settlement rule (flat 1% = 100 bps by default).
+   */
+  platformFeeBps?: number;
+  /**
    * Total locked amount in the same unit as `amountUnit`.
    * Used to compute absolute worst-case loss per party.
    */
@@ -184,6 +190,7 @@ function PartyCard({ label, percentage, amount, unit, colorClass }: PartyCardPro
 export function LossRatioExplanation({
   buyerLossBps,
   sellerLossBps,
+  platformFeeBps,
   totalAmount,
   amountUnit = "cNGN",
   buyerLabel = "Buyer",
@@ -192,14 +199,22 @@ export function LossRatioExplanation({
   const buyerPct = buyerLossBps / 100;
   const sellerPct = sellerLossBps / 100;
 
+  const feeBps = platformFeeBps ?? 0;
+  const feeAmount =
+    totalAmount != null && feeBps > 0
+      ? formatAmount((feeBps / 10000) * totalAmount)
+      : undefined;
+  const distributable =
+    totalAmount != null ? totalAmount * (1 - feeBps / 10000) : undefined;
+
   const buyerAmount =
-    totalAmount != null
-      ? formatAmount((buyerLossBps / 10000) * totalAmount)
+    distributable != null
+      ? formatAmount((buyerLossBps / 10000) * distributable)
       : undefined;
 
   const sellerAmount =
-    totalAmount != null
-      ? formatAmount((sellerLossBps / 10000) * totalAmount)
+    distributable != null
+      ? formatAmount((sellerLossBps / 10000) * distributable)
       : undefined;
 
   return (
@@ -243,6 +258,26 @@ export function LossRatioExplanation({
           colorClass="bg-accent-emerald"
         />
       </div>
+
+      {/* Platform fee explanation */}
+      {feeAmount && (
+        <div className="rounded-lg border border-border-default bg-bg-elevated p-3 space-y-1">
+          <p className="text-xs font-semibold text-text-secondary">
+            Platform Fee ({bpsToDisplayPct(feeBps)}%)
+          </p>
+          <p className="text-xs text-text-secondary leading-relaxed">
+            A flat platform fee of{" "}
+            <span className="font-semibold text-text-primary font-mono">
+              {feeAmount} {amountUnit}
+            </span>{" "}
+            is deducted from the trade value on settlement. The remaining{" "}
+            <span className="font-semibold text-text-primary font-mono">
+              {formatAmount(distributable ?? 0)} {amountUnit}
+            </span>{" "}
+            is what the loss-sharing ratios above are applied to.
+          </p>
+        </div>
+      )}
 
       {/* Disclaimer footnote */}
       <p className="text-[11px] text-text-muted border-t border-border-default pt-3 leading-relaxed">

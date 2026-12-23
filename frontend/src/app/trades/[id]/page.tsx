@@ -451,6 +451,7 @@ export default function TradeDetailPage() {
           <LossRatioExplanation
             buyerLossBps={trade.buyerLossBps}
             sellerLossBps={trade.sellerLossBps}
+            platformFeeBps={100}
             totalAmount={
               trade.amountCngn ? parseFloat(trade.amountCngn) : undefined
             }
