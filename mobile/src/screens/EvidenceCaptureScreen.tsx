@@ -14,6 +14,7 @@ import apiClient from '../api/client';
 import { useAuthStore } from '../stores/authStore';
 
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
+import { useNetworkStatus } from '../hooks/useNetworkStatus';
 type Props = StackScreenProps<RootStackParamList, 'EvidenceCapture'>;
 
 type MediaType = 'video' | 'photo';
@@ -30,6 +31,7 @@ export default function EvidenceCaptureScreen({ route, navigation }: Props) {
   const { tradeId } = route.params;
   const insets = useSafeAreaInsets();
   const { token } = useAuthStore();
+  const { isOffline } = useNetworkStatus();
 
   const [selectedType, setSelectedType] = useState<MediaType>('video');
   const [captured, setCaptured] = useState<CapturedMedia | null>(null);
