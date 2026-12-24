@@ -30,4 +30,6 @@ export type RootStackParamList = {
   NotificationPreferences: undefined;
   /** #258 — biometric lock settings */
   SecuritySettings: undefined;
+  /** #668 — farmer payout status notification workflow */
+  FarmerPayoutStatus: { tradeId: string };
 };
