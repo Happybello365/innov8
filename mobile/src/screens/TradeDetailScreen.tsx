@@ -145,6 +145,31 @@ export default function TradeDetailScreen({ route, navigation, embedded = false 
   const [disputeModalVisible, setDisputeModalVisible] = useState(false);
   const [disputeReason, setDisputeReason] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
+  // #661: buyer delivery acceptance controls — explicit loading/success/failure
+  // state for the confirm-delivery workflow, plus offline gating.
+  const [deliveryState, setDeliveryState] = useState<
+    'idle' | 'loading' | 'success' | 'error'
+  >('idle');
+  const [deliveryError, setDeliveryError] = useState<string | null>(null);
+  const [isOffline, setIsOffline] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    const sync = async () => {
+      try {
+        const offline = await offlineService.isOffline();
+        if (mounted) setIsOffline(Boolean(offline));
+      } catch {
+        // Assume online when connectivity cannot be determined.
+      }
+    };
+    void sync();
+    const unsubscribe = offlineService.subscribe?.(() => void sync());
+    return () => {
+      mounted = false;
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+  }, []);
 
   // Notes state
   const [notes, setNotes] = useState<TradeNote[]>([]);
