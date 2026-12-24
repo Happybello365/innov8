@@ -303,6 +303,71 @@ export default function TradeDetailPage() {
     void runAction("Release Funds", () => api.trades.releaseFunds(token!, tradeId));
   }
 
+  /**
+   * #654 — Settlement failure recovery guidance.
+   * Classifies a settlement failure so the user gets a concrete next step
+   * instead of a dead-end error message.
+   */
+  function getSettlementRecovery(message: string): {
+    title: string;
+    guidance: string;
+    actions: { label: string; run: () => void }[];
+  } {
+    const lower = message.toLowerCase();
+
+    if (lower.includes("wallet") || lower.includes("freighter") || lower.includes("sign")) {
+      return {
+        title: "Wallet signing failed",
+        guidance:
+          "Your wallet did not sign the settlement transaction. Reconnect Freighter, make sure the correct account is selected, then retry the release.",
+        actions: [
+          { label: "Retry settlement", run: handleReleaseFunds },
+          { label: "Reload trade", run: () => void refetch() },
+        ],
+      };
+    }
+
+    if (lower.includes("network") || lower.includes("timeout") || lower.includes("unavailable")) {
+      return {
+        title: "Network error during settlement",
+        guidance:
+          "The settlement request could not reach the network. No funds have moved. Check your connection and retry — the release is idempotent and safe to repeat.",
+        actions: [
+          { label: "Retry settlement", run: handleReleaseFunds },
+          { label: "Reload trade", run: () => void refetch() },
+        ],
+      };
+    }
+
+    if (lower.includes("unauthor") || lower.includes("forbidden") || lower.includes("403")) {
+      return {
+        title: "Not authorized to settle",
+        guidance:
+          "Only the seller of this trade can release escrowed funds. Sign in with the seller wallet, or ask the seller to complete settlement.",
+        actions: [{ label: "Reload trade", run: () => void refetch() }],
+      };
+    }
+
+    if (lower.includes("status") || lower.includes("already") || lower.includes("settled")) {
+      return {
+        title: "Trade is no longer settleable",
+        guidance:
+          "This trade has already been settled, cancelled, or moved to another state. Reload the trade to see its current status before trying again.",
+        actions: [{ label: "Reload trade", run: () => void refetch() }],
+      };
+    }
+
+    return {
+      title: "Settlement failed",
+      guidance:
+        "The release could not be completed and escrow is unchanged. Retry the settlement; if it keeps failing, open a dispute so a mediator can review the trade.",
+      actions: [
+        { label: "Retry settlement", run: handleReleaseFunds },
+        { label: "Reload trade", run: () => void refetch() },
+      ],
+    };
+  }
+
   function handleInitiateDispute() {
     const reason = window.prompt("Enter dispute reason (min 10 characters):");
     if (!reason || reason.length < 10) {
