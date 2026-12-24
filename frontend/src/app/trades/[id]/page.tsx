@@ -295,8 +295,41 @@ export default function TradeDetailPage() {
     void runAction("Deposit Funds", () => api.trades.deposit(token!, tradeId));
   }
 
+  // #638 — delivery confirmation workflow: explicit confirmation step with
+  // validation, authorization feedback and keyboard-accessible controls.
+  const [deliveryConfirmOpen, setDeliveryConfirmOpen] = useState(false);
+  const [deliveryNote, setDeliveryNote] = useState("");
+  const [deliveryNoteError, setDeliveryNoteError] = useState<string | null>(null);
+
+  function openDeliveryConfirm() {
+    setDeliveryNoteError(null);
+    setDeliveryConfirmOpen(true);
+  }
+
+  function closeDeliveryConfirm() {
+    if (actionLoading) return;
+    setDeliveryConfirmOpen(false);
+    setDeliveryNoteError(null);
+  }
+
   function handleConfirmDelivery() {
-    void runAction("Confirm Delivery", () => api.trades.confirmDelivery(token!, tradeId));
+    if (!token || !trade) return;
+    if (role !== "buyer") {
+      setActionError("Only the buyer can confirm delivery for this trade.");
+      return;
+    }
+    if (status !== "FUNDED") {
+      setActionError("Delivery can only be confirmed while the trade is FUNDED.");
+      return;
+    }
+    const trimmed = deliveryNote.trim();
+    if (trimmed.length > 0 && trimmed.length < 10) {
+      setDeliveryNoteError("Delivery note must be at least 10 characters (or left empty).");
+      return;
+    }
+    setDeliveryNoteError(null);
+    setDeliveryConfirmOpen(false);
+    void runAction("Confirm Delivery", () => api.trades.confirmDelivery(token, tradeId));
   }
 
   function handleReleaseFunds() {
@@ -418,6 +451,7 @@ export default function TradeDetailPage() {
           <LossRatioExplanation
             buyerLossBps={trade.buyerLossBps}
             sellerLossBps={trade.sellerLossBps}
+            platformFeeBps={100}
             totalAmount={
               trade.amountCngn ? parseFloat(trade.amountCngn) : undefined
             }
@@ -479,8 +513,11 @@ export default function TradeDetailPage() {
 
                 {role === "buyer" && status === "FUNDED" && (
                   <button
-                    onClick={handleConfirmDelivery}
+                    type="button"
+                    onClick={openDeliveryConfirm}
                     disabled={actionLoading}
+                    aria-haspopup="dialog"
+                    aria-expanded={deliveryConfirmOpen}
                     data-testid="action-confirm-delivery"
                     className="rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-text-inverse transition-colors hover:bg-gold-hover disabled:opacity-50 disabled:cursor-not-allowed"
                   >
