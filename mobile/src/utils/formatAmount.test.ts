@@ -75,6 +75,15 @@ describe('Nigerian locale display', () => {
     expect(formatQuantity('invalid', 'kg')).toBe('—');
   });
 
+  it('localizes known quantity unit labels and keeps unknown units verbatim', () => {
+    expect(formatQuantity('2', 'tonnes')).toBe('2 t');
+    expect(formatQuantity('3', 'bags (50kg)')).toBe('3 bags (50 kg)');
+    expect(formatQuantity('3', 'bags (100kg)')).toBe('3 bags (100 kg)');
+    expect(formatQuantity('5', 'crates')).toBe('5 crates');
+    expect(formatQuantity('5', '  ')).toBe('5');
+    expect(formatQuantity('5')).toBe('5');
+  });
+
   it('uses day-month-year ordering and handles invalid dates', () => {
     expect(formatDate('2026-08-29T12:00:00')).toBe('29 Aug 2026');
     expect(formatDate('invalid')).toBe('—');
