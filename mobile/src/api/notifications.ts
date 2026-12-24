@@ -51,6 +51,30 @@ export interface QuietHours {
   timezone: string;
 }
 
+/**
+ * Trade milestone notification actions (issue #663).
+ *
+ * A milestone notification carries `metadata.tradeId` and
+ * `metadata.milestoneIndex`. The action is network-dependent, so per the
+ * README's mobile network-state rules it is disabled while offline and never
+ * queued.
+ */
+export interface MilestoneActionRequest {
+  tradeId: string;
+  milestoneIndex: number;
+}
+
+export const milestoneActionsApi = {
+  /** Request the unsigned XDR for releasing a due escrow milestone. */
+  async requestRelease(input: MilestoneActionRequest): Promise<{ xdr: string }> {
+    const response = await apiClient.post(
+      `/trades/${input.tradeId}/release/milestone`,
+      { milestoneIndex: input.milestoneIndex },
+    );
+    return response.data;
+  },
+};
+
 export const quietHoursApi = {
   async getQuietHours(): Promise<QuietHours | null> {
     const response = await apiClient.get('/notifications/quiet-hours');
