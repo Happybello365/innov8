@@ -25,6 +25,67 @@ export function isMediatorAddress(
   return Boolean(address && mediatorAddresses.includes(address));
 }
 
+/**
+ * Conflict-of-interest declaration reasons a mediator can pick when declining
+ * a dispute. Mirrors the conflict-handling rules in the mediator guide.
+ */
+export const CONFLICT_REASONS = [
+  "personal_relationship",
+  "financial_interest",
+  "family_relationship",
+  "party_to_trade",
+  "other",
+] as const;
+
+export type ConflictReason = (typeof CONFLICT_REASONS)[number];
+
+export const CONFLICT_REASON_LABELS: Record<ConflictReason, string> = {
+  personal_relationship: "Personal relationship with a party or driver",
+  financial_interest: "Financial interest in the trade or goods",
+  family_relationship: "Family relationship with a party or driver",
+  party_to_trade: "I initiated, funded, or am party to this trade",
+  other: "Other conflict of interest",
+};
+
+export const CONFLICT_DETAILS_MIN_LENGTH = 10;
+export const CONFLICT_DETAILS_MAX_LENGTH = 1000;
+
+export type ConflictDeclarationInput = {
+  reason: ConflictReason | "";
+  details: string;
+};
+
+export type ConflictDeclarationErrors = Partial<
+  Record<"reason" | "details", string>
+>;
+
+/**
+ * Validates a mediator conflict declaration. Returns a map of field errors;
+ * an empty object means the declaration is valid.
+ */
+export function validateConflictDeclaration(
+  input: ConflictDeclarationInput,
+): ConflictDeclarationErrors {
+  const errors: ConflictDeclarationErrors = {};
+
+  if (!input.reason) {
+    errors.reason = "Select a conflict reason.";
+  } else if (!CONFLICT_REASONS.includes(input.reason)) {
+    errors.reason = "Select a valid conflict reason.";
+  }
+
+  const details = input.details.trim();
+  if (input.reason === "other" && details.length === 0) {
+    errors.details = "Describe the conflict of interest.";
+  } else if (details.length > 0 && details.length < CONFLICT_DETAILS_MIN_LENGTH) {
+    errors.details = `Provide at least ${CONFLICT_DETAILS_MIN_LENGTH} characters.`;
+  } else if (details.length > CONFLICT_DETAILS_MAX_LENGTH) {
+    errors.details = `Keep details under ${CONFLICT_DETAILS_MAX_LENGTH} characters.`;
+  }
+
+  return errors;
+}
+
 /** Formats an ISO date string as "Mon D, YYYY" for dispute list rows. */
 export function formatDate(dateString: string): string {
   return new Date(dateString).toLocaleDateString("en-US", {
