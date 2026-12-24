@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
 import { tradeApi } from '../api/trade';
+import { offlineService } from '../services/offline.service';
 import { recordNegativeReviewEvent, recordPositiveMilestoneAndMaybePrompt } from '../services/reviewPrompt.service';
 import { viewForError } from '../api/errorInterceptor';
 import { AdminErrorView } from '../api/errors';
