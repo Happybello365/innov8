@@ -13,6 +13,7 @@ import { apiConfig } from "@/lib/api";
 import { TxSummaryModal, type TxSummaryItem, type TxOperationDetail } from "@/components/ui/TxSummaryModal";
 import { TradeNotFoundState } from "@/components/trade/TradeNotFoundState";
 import { LossRatioExplanation } from "@/components/trade/LossRatioExplanation";
+import { CancellationEligibilityPanel } from "@/components/trade/CancellationEligibility";
 
 function formatDate(dateString: string) {
   return new Date(dateString).toLocaleString("en-US", {
