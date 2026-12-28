@@ -6,6 +6,32 @@ This crate contains the Soroban escrow contract used by Amana.
 
 - [Admin Governance Flow](docs/admin-governance.md): Comprehensive documentation on admin clawback operations, compliance requirements, and governance workflows
 
+## Milestone allocation, release, and settlement
+
+Trades created with `create_milestone_trade` (or allocated later via
+`set_milestone_allocations`, before funding) split the escrowed value across
+ordered milestones stored under `TradeMilestones(trade_id)`. Milestone amounts
+must be strictly positive and must sum exactly to the trade amount, so the full
+escrowed value stays allocated. Both entry points are gated on the staged
+release feature flag, matching `create_staged_trade`.
+
+- **Release (`release_milestone`)** settles one addressed milestone in full:
+  the fee is charged on the milestone amount and the remainder is paid to the
+  seller. Only the buyer or the contract admin may release a milestone;
+  out-of-range indices and repeated releases of the same milestone are rejected
+  without moving funds. `release_funds` keeps working and settles the next
+  unsettled milestone for milestone trades.
+- **Partial settlement (`settle_milestone_partial`)** settles a milestone
+  against a partial delivery following the README settlement rules: fee is
+  charged on the delivered value only, the seller receives the delivered value
+  minus the fee, and the buyer is refunded the loss. Delivered amounts outside
+  `[0, milestone amount]`, unauthorized callers, and repeated settlements are
+  rejected before any transfer, leaving the escrow unchanged. `delivered 0` pays
+  the seller nothing, charges no fee, and refunds the full milestone value.
+- A trade completes once every milestone is settled. `get_claimed_amount`
+  accounts for milestone payouts, and refunds are rejected once any milestone
+  payout has started so escrow value cannot be paid out twice.
+
 ## Clawback amount bounds
 
 `admin_clawback` / `queue_clawback` accept only strictly positive amounts:
@@ -157,3 +183,31 @@ Run the same check locally from the repository root:
 ```bash
 bash scripts/check-contract-deployment-safety.sh
 ```
+
+## Cooperative account activation (pilot)
+
+Cooperative account activation is an **off-chain pilot workflow** documented in
+the root [Cooperative Account Activation Runbook](../../docs/pilot/cooperative-account-activation.md).
+Cooperatives do not deploy or initialize this contract: the innov8 team deploys
+and initializes the pilot contract, and cooperatives only complete the
+coordinator/participant steps described in the runbook (eligibility, wallet
+safety, privacy, and dispute-escalation expectations).
+
+This workflow requires no contract changes. Contract behavior, `DataKey`
+storage layout, and the storage compatibility contract described above are
+unchanged.
+
+## Pilot settlement reconciliation
+
+Pilot settlement reconciliation cadence, coordinator/participant
+responsibilities, and the pilot-ready checklist are documented in
+[Pilot Settlement Reconciliation Cadence](../../docs/pilot-settlement-reconciliation.md).
+
+During pilot reconciliation, **on-chain escrow balances are the authoritative
+source** of truth: off-chain ledger records are compared against the contract's
+escrowed amounts per trade, and any drift is reviewed against the on-chain
+state rather than the reverse. Trades with an open dispute are excluded from
+automatic drift resolution and are escalated through the dispute flow
+(mediator review) before any reconciliation adjustment is recorded; no
+reconciliation step bypasses the existing dispute-escalation safeguards or
+requests secrets or unnecessary personal data.
