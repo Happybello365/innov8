@@ -32,4 +32,6 @@ export type RootStackParamList = {
   SecuritySettings: undefined;
   /** #662 — cooperative member invitation deep link */
   CooperativeInvite: { cooperativeId: string; inviteCode: string };
+  /** #668 — farmer payout status notification workflow */
+  FarmerPayoutStatus: { tradeId: string };
 };
