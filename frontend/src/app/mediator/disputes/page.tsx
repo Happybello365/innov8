@@ -285,6 +285,8 @@ export default function MediatorDisputesPage() {
             + Save view
           </Button>
         )}
+      </div>
+
       {/* SLA legend */}
       <div className="flex items-center gap-2 mb-4 text-xs text-text-secondary">
         <span
