@@ -54,6 +54,8 @@ mod auth_matrix_exhaustive_tests {
         "is_paused",
         "is_asset_allowed",
         "get_asset_decimals",
+        "normalize_amount",
+        "get_milestone_amendment",
         "get_schema_version",
         "get_accrued_fees",
         "get_queued_operation",
@@ -70,6 +72,13 @@ mod auth_matrix_exhaustive_tests {
         "get_extension_policy",
         "get_extension_status",
         "get_dispute_record",
+        "get_dispute_response_window",
+        "get_dispute_response",
+        "get_delivery_signoff",
+        "get_dispute_policy",
+        "get_conflict_declaration",
+        "get_decision_reason",
+        "is_cooperative_member",
         "get_quorum_config",
         "get_mediator_weight",
         "requires_quorum",
@@ -425,6 +434,16 @@ mod auth_matrix_exhaustive_tests {
             args!(fx; fx.f.mediator, weight)
         }));
 
+        c.push(stored("set_dispute_response_window", ADMIN_ONLY, |fx, _| {
+            let window = 86_400u64;
+            args!(fx; window)
+        }));
+
+        c.push(stored("set_dispute_policy", ADMIN_ONLY, |fx, _| {
+            let (reason, declaration) = (true, true);
+            args!(fx; reason, declaration)
+        }));
+
         // ---- trade parties (authorized by the stored trade) --------------
         c.push(Case {
             token_pull: true,
@@ -445,6 +464,17 @@ mod auth_matrix_exhaustive_tests {
             let tid = fx.funded();
             args!(fx; tid)
         }));
+        c.push(stored("confirm_seller_delivery", SELLER_ONLY, |fx, _| {
+            let tid = fx.funded();
+            let hash = fx.text("QmDelivery");
+            args!(fx; tid, hash)
+        }));
+        c.push(stored("accept_delivery", BUYER_ONLY, |fx, _| {
+            let tid = fx.funded();
+            let hash = fx.text("QmDelivery");
+            fx.f.client().confirm_seller_delivery(&tid, &hash);
+            args!(fx; tid, hash)
+        }));
         c.push(stored("accept_and_release", BUYER_ONLY, |fx, _| {
             let tid = fx.funded();
             args!(fx; tid)
@@ -456,7 +486,64 @@ mod auth_matrix_exhaustive_tests {
             args!(fx; tid, new_deadline)
         }));
 
+        // Needs the buyer, the seller and the replacement to sign.
+        c.push(stored("replace_participant", NOBODY_ALONE, |fx, _| {
+            let tid = fx.created();
+            args!(fx; tid, fx.f.seller, fx.f.stranger)
+        }));
+
         // ---- claimed-caller entrypoints ----------------------------------
+        c.push(claimed("set_cooperative_member", &ALL_ROLES, |fx, who| {
+            let approved = true;
+            args!(fx; who, fx.f.treasury, approved)
+        }));
+        c.push(claimed("declare_conflict", &[Role::Mediator], |fx, who| {
+            let tid = fx.disputed();
+            let has_conflict = false;
+            args!(fx; tid, who, has_conflict)
+        }));
+        c.push(claimed(
+            "resolve_dispute_with_reason",
+            &[Role::Mediator],
+            |fx, who| {
+                let tid = fx.disputed();
+                let bps = 5_000u32;
+                let reason = fx.text("QmMatrixReason");
+                args!(fx; tid, who, bps, reason)
+            },
+        ));
+        c.push(claimed(
+            "propose_milestone_amendment",
+            &[Role::Buyer, Role::Seller],
+            |fx, who| {
+                let tid = fx.staged();
+                let milestones = soroban_sdk::vec![&fx.f.env, 400i128, 600i128];
+                args!(fx; tid, who, milestones)
+            },
+        ));
+        // The buyer proposed, so only the seller can accept.
+        c.push(claimed(
+            "accept_milestone_amendment",
+            &[Role::Seller],
+            |fx, who| {
+                let tid = fx.staged();
+                let milestones = soroban_sdk::vec![&fx.f.env, 400i128, 600i128];
+                fx.f.client()
+                    .propose_milestone_amendment(&tid, &fx.f.buyer, &milestones);
+                args!(fx; tid, who, milestones)
+            },
+        ));
+        c.push(claimed(
+            "cancel_milestone_amendment",
+            &[Role::Buyer, Role::Seller],
+            |fx, who| {
+                let tid = fx.staged();
+                let milestones = soroban_sdk::vec![&fx.f.env, 400i128, 600i128];
+                fx.f.client()
+                    .propose_milestone_amendment(&tid, &fx.f.buyer, &milestones);
+                args!(fx; tid, who)
+            },
+        ));
         // The buyer opened the dispute, so only the buyer can withdraw it.
         c.push(claimed("withdraw_dispute", &[Role::Buyer], |fx, who| {
             let tid = fx.disputed();
@@ -559,6 +646,13 @@ mod auth_matrix_exhaustive_tests {
             let tid = fx.funded();
             let reason = fx.text("QmMatrixReason");
             args!(fx; tid, who, reason)
+        }));
+        c.push(claimed("respond_to_dispute", SELLER_ONLY, |fx, who| {
+            // The buyer raises the dispute, so only the seller may respond.
+            fx.f.client().set_dispute_response_window(&86_400u64);
+            let tid = fx.disputed();
+            let hash = fx.text("QmMatrixResponse");
+            args!(fx; tid, who, hash)
         }));
         c.push(claimed("resolve_dispute", &[Role::Mediator], |fx, who| {
             let tid = fx.disputed();
