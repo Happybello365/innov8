@@ -23,6 +23,15 @@ Amana eliminates the "Trust Gap" between buyers and sellers using Soroban Smart 
 
 ## Offline handling
 
+## Accessibility
+
+Field evidence capture controls expose screen-reader labels and state. The
+evidence capture screen labels the back navigation, evidence-type selector
+(with selected/disabled state), capture area, retake, upload, cancel, and
+success controls, and announces upload failures via an alert role. Network
+rules for capture remain unchanged: submissions stay offline-disabled as
+documented below.
+
 Admin operations (stream clawback, lock, terminate) are guarded against
 accidental submission when the mobile device is offline.
 
