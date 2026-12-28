@@ -261,6 +261,79 @@ sum(rate(amana_trade_time_to_release_ms_count{outcome="released",cooperative_id=
 
 ---
 
+## Dispute Resolution Duration Report
+
+> Addresses issue #751 — operational report on how long disputes take to
+> resolve, without exposing personal data.
+
+### Intended users
+
+- **Operations / support leads** — triage disputes that are aging past the
+  target resolution window.
+- **Product & roadmap owners** — understand whether dispute handling is a
+  bottleneck in the trade lifecycle.
+- **On-call engineers** — correlate dispute-resolution latency with incident
+  windows.
+
+### Inputs
+
+- `amana_trades_total{event="disputed"}` — dispute initiation events.
+- `amana_trades_total{event="released"}` and
+  `amana_trades_total{event="refunded"}` — terminal settlement events.
+- `amana_trade_time_to_release_ms{outcome}` — settlement latency histogram,
+  used as the proxy for dispute resolution duration when a dispute resolves
+  into a release or refund.
+- Structured logs keyed by `tradeId` (never as a metric label) for
+  entity-level drill-down.
+
+### Measurable outcome
+
+**Dispute resolution duration** = elapsed time from the `disputed` event to
+terminal settlement (`released` or `refunded`) for the same trade, reported
+as a distribution (p50 / p95) over a rolling window.
+
+**Target**: p95 dispute resolution duration < 48 hours.
+
+### PromQL
+
+```promql
+# p95 dispute resolution duration (proxy via settlement latency)
+histogram_quantile(
+  0.95,
+  sum by (le) (rate(amana_trade_time_to_release_ms_bucket[24h]))
+)
+
+# Dispute resolution throughput: settled disputes per hour
+rate(amana_trades_total{event="released"}[1h])
++ rate(amana_trades_total{event="refunded"}[1h])
+```
+
+### Privacy & data minimization
+
+- Report only aggregate distributions and counts — never per-trade or
+  per-party identifiers.
+- Do not add `tradeId`, `buyerAddress`, `sellerAddress`, or any PII as metric
+  labels; keep entity-level detail in structured logs with existing access
+  controls.
+- No secrets, credentials, or wallet addresses appear in this report.
+
+### Validation scenarios
+
+| Scenario | Expected report behavior |
+|---|---|
+| Dispute initiated then resolved via `released` | Counted in resolution throughput; duration recorded in histogram |
+| Dispute initiated then resolved via `refunded` | Counted in resolution throughput; duration recorded in histogram |
+| Dispute initiated, still open | Appears in `disputed` counter but not in resolution throughput |
+| No disputes in window | Report shows zero throughput; histogram quantile is empty (no NaN alert) |
+
+### Regression coverage
+
+Existing `amana_trades_total`, `amana_trade_time_to_release_ms`, and
+`amana_trade_gmv_usdc_cents` semantics are unchanged; this report is a
+read-only aggregation over those metrics.
+
+---
+
 ## Cardinality Notes
 
 All labels are **low-cardinality by design** — `event` has 8 fixed values,
@@ -284,4 +357,98 @@ logs instead.
 - Fee basis points (`bps`) are applied as `amount * bps / 10_000`.
 - Rounding is **half-up** on the fee, then the remainder goes to the
   counterparty so the split always sums back to the original amount.
-- A **loss** is any shortfall between the escrowed amount and the am
+- A **loss** is any shortfall between the escrowed amount and the amount
+  actually recoverable (partial delivery, dispute split, or expiry refund).
+
+### Example 1 — Loss ratio on a partial delivery
+
+Escrow of **1 000.00 USDC** (`100000` cents). Seller delivers only 60% of the
+agreed quantity; the buyer accepts the partial delivery.
+
+| Step | Computation | Cents |
+|---|---|---|
+| Escrowed | — | `100000` |
+| Delivered value (60%) | `100000 * 6000 / 10000` | `60000` |
+| Loss (undelivered) | `100000 - 60000` | `40000` |
+| Loss ratio | `40000 / 100000` | `0.40` (40%) |
+
+Loss ratio is reported as a fraction of escrow, so it maps directly onto the
+`amana_trade_gmv_usdc_cents` histogram (loss = escrow − released value).
+
+### Example 2 — Fee rounding (half-up)
+
+Platform fee of **250 bps (2.5%)** on a released amount of `33333` cents.
+
+| Step | Computation | Cents |
+|---|---|---|
+| Raw fee | `33333 * 250 / 10000` = `833.325` | — |
+| Rounded fee (half-up) | `round(833.325)` | `833` |
+| Seller payout | `33333 - 833` | `32500` |
+
+Edge case: when the raw fee lands exactly on `.5` (e.g. `amount = 200`,
+`bps = 250` → `5.0`), half-up rounds **up** to `5`. The seller payout is
+`amount - fee`, so the split always reconciles to the escrowed total — never
+emit a fee that exceeds the amount.
+
+### Example 3 — Dispute split with fees
+
+Escrow `50000` cents, dispute resolved **70% buyer / 30% seller**. A 250 bps
+fee applies only to the seller's released portion.
+
+| Step | Computation | Cents |
+|---|---|---|
+| Buyer refund (70%) | `50000 * 7000 / 10000` | `35000` |
+| Seller gross (30%) | `50000 - 35000` | `15000` |
+| Fee on seller gross | `round(15000 * 250 / 10000)` = `round(375)` | `375` |
+| Seller net | `15000 - 375` | `14625` |
+| Total out | `35000 + 14625 + 375` | `50000` ✓ |
+
+### Example 4 — Expiry refund (full loss to seller)
+
+Escrow `80000` cents expires before delivery. Buyer is refunded in full; the
+seller receives nothing and no fee is charged.
+
+| Step | Computation | Cents |
+|---|---|---|
+| Buyer refund | `80000` | `80000` |
+| Seller payout | — | `0` |
+| Fee | — | `0` |
+| Loss ratio (seller) | `80000 / 80000` | `1.00` (100%) |
+
+This is recorded under `amana_trade_time_to_release_ms{outcome="refunded"}`
+and `amana_trades_total{event="expired"}`.
+
+### Failure states to handle
+
+- **Zero / negative amount** — reject before any fee math; never divide by a
+  zero escrow when computing loss ratio.
+- **`bps` out of range** — clamp or reject `bps > 10000` so the fee can never
+  exceed the amount.
+- **Rounding drift** — always derive the counterparty share as
+  `amount - fee` (not an independent rounded value) so the split sums exactly.
+- **Partial delivery below threshold** — if delivered value is `0`, treat as a
+  full loss and route to the expiry/dispute path rather than releasing funds.
+
+---
+
+## Verifying metrics in staging
+
+1. Start the backend with `PROMETHEUS_PORT=9464`.
+2. `curl http://localhost:9464/metrics | grep amana_trades`
+3. Create, fund, and release a trade through the API.
+4. Re-curl; counters should have incremented as expected.
+
+For the time-based histograms, look for `amana_trade_time_to_fund_ms_bucket`
+and `amana_trade_time_to_release_ms_bucket` lines.
+
+---
+
+## Implementation files
+
+| File | Role |
+|---|---|
+| `src/lib/metrics.ts` | Metric definitions and `record*` functions |
+| `src/services/eventHandlers.ts` | Wires funnel counters + GMV to on-chain events |
+| `src/services/trade.service.ts` | Wires `created` counter to DB-side creation |
+| `src/services/tradeExpiry.service.ts` | Wires `expired` counter to the sweeper |
+
