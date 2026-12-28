@@ -28,8 +28,8 @@ pub mod admin_payload;
 pub mod generated;
 
 use soroban_sdk::{
-    Address, Bytes, BytesN, Env, String, Symbol, Vec, contract, contractevent, contractimpl,
-    contracttype, symbol_short, token,
+    Address, Bytes, BytesN, Env, Map, String, Symbol, TryFromVal, Val, Vec, contract,
+    contractevent, contractimpl, contracttype, symbol_short, token,
 };
 
 // ---------------------------------------------------------------------------
@@ -2123,6 +2123,61 @@ impl EscrowContract {
             .instance()
             .get(&DataKey::SchemaVersion)
             .unwrap_or(CURRENT_SCHEMA_VERSION)
+    }
+
+    /// Migrate one trade stored in the pre-envelope layout (a bare `TradeV0`
+    /// struct) into the versioned [`TradeData`] envelope. Admin only.
+    ///
+    /// Returns `true` if the record was rewritten and `false` if it was already
+    /// enveloped, so repeated submissions are harmless. Every field is copied
+    /// verbatim: no funds move and status, amount, token, and timestamps are
+    /// unchanged. Callable while paused so an upgrade can migrate trades before
+    /// trading resumes.
+    ///
+    /// Reverts, leaving storage untouched, if the trade does not exist, the
+    /// record is not a `TradeV0`, or its contents violate trade invariants.
+    pub fn migrate_trade(env: Env, trade_id: u64) -> bool {
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .expect("Not initialized");
+        admin.require_auth();
+
+        let key = DataKey::Trade(trade_id);
+        let raw: Val = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .expect("Trade not found");
+
+        // Soroban encodes structs as maps and enum variants as vectors, so the
+        // host type alone distinguishes the two layouts.
+        if Map::<Symbol, Val>::try_from_val(&env, &raw).is_err() {
+            // Trap on anything that is neither layout rather than report it as
+            // already migrated.
+            Self::load_trade(&env, &key);
+            return false;
+        }
+
+        let trade = TradeV0::try_from_val(&env, &raw).expect("Unrecognized trade layout");
+        assert!(trade.trade_id == trade_id, "Trade record id mismatch");
+        assert!(trade.amount > 0, "amount must be greater than zero");
+        assert!(
+            trade.buyer_loss_bps.checked_add(trade.seller_loss_bps) == Some(BPS_DIVISOR_U32),
+            "Trade record has invalid loss ratios"
+        );
+
+        Self::save_trade(&env, &key, &trade);
+        Self::record_trade_event(
+            &env,
+            trade_id,
+            "migrated",
+            admin,
+            "trade storage migrated to TradeData::V0",
+        );
+        Self::bump_instance_ttl(&env);
+        true
     }
 
     /// Update the platform fee rate. Admin only.

@@ -514,6 +514,12 @@ Every runbook follows the same safeguards defined elsewhere in this README:
 - **Completion point:** each reconciliation cycle is signed off with zero unexplained discrepancies, or open items are escalated with a trade ID.
 - **Safeguards:** reconciliation uses public addresses and trade IDs only; discrepancies are escalated through the team channels without attaching keys, recovery phrases, or personal data; failed settlements are escalated, never manually retried.
 
+### 4. Trading guides
+
+- [Cooperative membership and role model](./docs/cooperative-membership-role-model.md)
+- [Buyer offer and counteroffer workflow](./docs/buyer-offer-counteroffer-workflow.md)
+- [Multi-milestone trade lifecycle](./docs/multi-milestone-trade-lifecycle.md)
+
 ---
 
 ## ⚖️ Mediator Decision-Making Guide
