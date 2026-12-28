@@ -23,6 +23,15 @@ Amana eliminates the "Trust Gap" between buyers and sellers using Soroban Smart 
 
 ## Offline handling
 
+## Accessibility
+
+Field evidence capture controls expose screen-reader labels and state. The
+evidence capture screen labels the back navigation, evidence-type selector
+(with selected/disabled state), capture area, retake, upload, cancel, and
+success controls, and announces upload failures via an alert role. Network
+rules for capture remain unchanged: submissions stay offline-disabled as
+documented below.
+
 Admin operations (stream clawback, lock, terminate) are guarded against
 accidental submission when the mobile device is offline.
 
@@ -185,6 +194,93 @@ read through `useResponsiveLayout()`:
   evidence capture, about, home, vault, trade detail) cap their content at
   720dp and centre it instead of stretching edge to edge.
 - **Phones:** unchanged.
+
+## Pilot cooperative activation
+
+The end-to-end pilot runbook lives in the repository root at
+[`docs/pilot-cooperative-activation.md`](../docs/pilot-cooperative-activation.md).
+This section covers only what the mobile client does during activation.
+
+**Coordinator (field coordinator) responsibilities**
+
+- Confirm the cooperative is eligible and has been onboarded by the pilot
+  coordinator before starting; the mobile app does not grant eligibility.
+- Connect the participant's wallet (Stellar Freighter) on the device and verify
+  the displayed public key with the participant. Never ask for, type, or store a
+  secret key or recovery phrase in the app, in chat, or on paper.
+- Collect only the minimum participant details required by the activation form
+  (display name, cooperative, contact channel). Do not record ID numbers,
+  addresses, or other personal data that the runbook does not require.
+- Walk the participant through the activation steps and confirm each one on the
+  device.
+
+**Participant responsibilities**
+
+- Keep their own wallet credentials; the coordinator never needs them.
+- Review the activation summary shown on screen and confirm it is correct.
+- Know the escalation path: if a dispute or a stuck activation arises, stop and
+  contact the pilot coordinator or the assigned mediator rather than retrying
+  payments or sharing credentials.
+
+**Offline behavior during activation**
+
+Activation steps that depend on the network (wallet balance/account lookup,
+submitting the activation request, and any on-chain confirmation) follow the
+same guard pattern as the admin actions described under
+[Offline handling](#offline-handling): when `useNetworkStatus()` reports
+`isOffline: true`, those controls are disabled with
+`accessibilityState={{ disabled: true }}` and an inline explanation is shown
+next to them. Nothing is queued or retried automatically — the coordinator
+waits until connectivity returns and then re-runs the step. Read-only screens
+continue to serve cached data through `offlineService`.
+
+**Completion point**
+
+Activation is complete when the participant's wallet is connected, the
+activation request has been submitted successfully while online, and the
+confirmation is visible on the device. At that point the coordinator records
+completion in the pilot tracker and hands the participant over to normal trade
+flows. Anything short of that (offline, failed submission, unverified wallet) is
+not complete.
+
+**Scope note:** this section is documentation only. No mobile behavior,
+screens, or configuration changed as part of the activation runbook.
+
+## Pilot field coordinator guidance
+
+Field coordinators running the pilot should walk each farmer and buyer through the
+[farmer and buyer role training session](../docs/pilot/farmer-buyer-training-session.md)
+before their first trade, then use the
+[first funded trade facilitator checklist](../docs/pilot/first-funded-trade-checklist.md)
+to confirm the workflow is complete. The checklist is complete only when the buyer's
+funds are held in escrow, proof-of-delivery has been verified by both buyer and driver,
+and settlement has released funds to the seller (minus the 1% platform fee).
+
+Mobile-specific safeguards coordinators should confirm on each participant device:
+
+- **High-value trade re-authentication** — confirming delivery or releasing funds on a
+  trade above the configured threshold requires a fresh biometric or device-passcode
+  check (see [High-value trade re-authentication](#high-value-trade-re-authentication-269)).
+  If the check fails or the device has no lock screen, the action is blocked; the
+  participant must enable a device passcode or biometrics before the trade can proceed.
+- **Offline behavior** — read-only screens serve cached trades from SQLite while
+  offline, but write paths (including admin actions) are never queued and must wait
+  until the device is back online. Coordinators should not ask participants to retry
+  payments or evidence uploads while offline.
+- **No secrets or unnecessary personal data** — never ask participants to share seed
+  phrases, private keys, passwords, or one-time codes, and do not collect ID documents
+  or personal details beyond what the trade flow itself requests. Tokens are stored in
+  Expo Secure Store and are never logged.
+
+**Dispute escalation path for field coordinators:**
+
+1. Ask the buyer and seller to record the issue in the trade's dispute thread with the
+   evidence already captured (photos/video, delivery notes) — no extra personal data.
+2. If the parties cannot agree, the assigned mediator reviews the evidence and proposes
+   a resolution through the app's mediator dispute resolution flow.
+3. If the mediator is unavailable or the dispute remains unresolved, escalate to the
+   pilot operations lead with the trade ID only; do not forward screenshots containing
+   wallet addresses, tokens, or personal information.
 
 ## Backend integration
 
