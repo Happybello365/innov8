@@ -34,4 +34,5 @@ export type RootStackParamList = {
   CooperativeInvite: { cooperativeId: string; inviteCode: string };
   /** #668 — farmer payout status notification workflow */
   FarmerPayoutStatus: { tradeId: string };
+  /** #662 — cooperative member invitation deep link */
 };
