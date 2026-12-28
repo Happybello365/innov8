@@ -61,6 +61,13 @@ export enum GeneratedEventType {
   MilestoneAmendmentProposed = "MilestoneAmendmentProposed",
   MilestonesAmended = "MilestonesAmended",
   MilestoneProposalCancelled = "MilestoneProposalCancelled",
+  ContractPaused = "ContractPaused",
+  ContractUnpaused = "ContractUnpaused",
+  AssetPauseChanged = "AssetPauseChanged",
+  DisputeWithdrawn = "DisputeWithdrawn",
+  RefundSplitProposed = "RefundSplitProposed",
+  RefundSplitSettled = "RefundSplitSettled",
+  RefundSplitCancelled = "RefundSplitCancelled",
 }
 
 /**
@@ -121,6 +128,13 @@ export const TOPIC_TO_EVENT_TYPE: Readonly<Record<string, GeneratedEventType>> =
   "MSPROP": GeneratedEventType.MilestoneAmendmentProposed,
   "MSAMND": GeneratedEventType.MilestonesAmended,
   "MSCNCL": GeneratedEventType.MilestoneProposalCancelled,
+  "CTPAUS": GeneratedEventType.ContractPaused,
+  "CTUNPS": GeneratedEventType.ContractUnpaused,
+  "ASTPAU": GeneratedEventType.AssetPauseChanged,
+  "DSPWDR": GeneratedEventType.DisputeWithdrawn,
+  "RFSPRP": GeneratedEventType.RefundSplitProposed,
+  "RFSSTL": GeneratedEventType.RefundSplitSettled,
+  "RFSCNL": GeneratedEventType.RefundSplitCancelled,
 };
 
 /** Full topic tuple each event is published under. */
@@ -176,6 +190,13 @@ export const EVENT_TOPICS: Readonly<Record<GeneratedEventType, readonly string[]
   [GeneratedEventType.MilestoneAmendmentProposed]: ["MSPROP"],
   [GeneratedEventType.MilestonesAmended]: ["MSAMND"],
   [GeneratedEventType.MilestoneProposalCancelled]: ["MSCNCL"],
+  [GeneratedEventType.ContractPaused]: ["CTPAUS"],
+  [GeneratedEventType.ContractUnpaused]: ["CTUNPS"],
+  [GeneratedEventType.AssetPauseChanged]: ["ASTPAU"],
+  [GeneratedEventType.DisputeWithdrawn]: ["DSPWDR"],
+  [GeneratedEventType.RefundSplitProposed]: ["RFSPRP"],
+  [GeneratedEventType.RefundSplitSettled]: ["RFSSTL"],
+  [GeneratedEventType.RefundSplitCancelled]: ["RFSCNL"],
 };
 
 /** Field names of each event, in declaration order. */
@@ -231,6 +252,13 @@ export const EVENT_FIELDS: Readonly<Record<GeneratedEventType, readonly string[]
   [GeneratedEventType.MilestoneAmendmentProposed]: ["trade_id", "proposer", "milestones", "schema_version"],
   [GeneratedEventType.MilestonesAmended]: ["trade_id", "accepted_by", "milestones", "schema_version"],
   [GeneratedEventType.MilestoneProposalCancelled]: ["trade_id", "cancelled_by", "schema_version"],
+  [GeneratedEventType.ContractPaused]: ["guardian", "reason", "paused_at", "schema_version"],
+  [GeneratedEventType.ContractUnpaused]: ["guardian", "unpaused_at", "schema_version"],
+  [GeneratedEventType.AssetPauseChanged]: ["asset", "guardian", "paused", "changed_at", "schema_version"],
+  [GeneratedEventType.DisputeWithdrawn]: ["trade_id", "withdrawn_by", "withdrawn_at", "schema_version"],
+  [GeneratedEventType.RefundSplitProposed]: ["trade_id", "proposer", "buyer_refund", "unpaid_amount", "schema_version"],
+  [GeneratedEventType.RefundSplitSettled]: ["trade_id", "accepted_by", "buyer_refund", "seller_amount", "fee_amount", "schema_version"],
+  [GeneratedEventType.RefundSplitCancelled]: ["trade_id", "cancelled_by", "schema_version"],
 };
 
 /** Payload of the `amana/initialized` event. */
@@ -639,6 +667,64 @@ export interface MilestoneProposalCancelledPayload {
   schema_version: number;
 }
 
+/** Payload of the `CTPAUS` event. */
+export interface ContractPausedPayload {
+  guardian: string;
+  reason: string;
+  paused_at: bigint;
+  schema_version: number;
+}
+
+/** Payload of the `CTUNPS` event. */
+export interface ContractUnpausedPayload {
+  guardian: string;
+  unpaused_at: bigint;
+  schema_version: number;
+}
+
+/** Payload of the `ASTPAU` event. */
+export interface AssetPauseChangedPayload {
+  asset: string;
+  guardian: string;
+  paused: boolean;
+  changed_at: bigint;
+  schema_version: number;
+}
+
+/** Payload of the `DSPWDR` event. */
+export interface DisputeWithdrawnPayload {
+  trade_id: bigint;
+  withdrawn_by: string;
+  withdrawn_at: bigint;
+  schema_version: number;
+}
+
+/** Payload of the `RFSPRP` event. */
+export interface RefundSplitProposedPayload {
+  trade_id: bigint;
+  proposer: string;
+  buyer_refund: bigint;
+  unpaid_amount: bigint;
+  schema_version: number;
+}
+
+/** Payload of the `RFSSTL` event. */
+export interface RefundSplitSettledPayload {
+  trade_id: bigint;
+  accepted_by: string;
+  buyer_refund: bigint;
+  seller_amount: bigint;
+  fee_amount: bigint;
+  schema_version: number;
+}
+
+/** Payload of the `RFSCNL` event. */
+export interface RefundSplitCancelledPayload {
+  trade_id: bigint;
+  cancelled_by: string;
+  schema_version: number;
+}
+
 /** Payload type for a given event type. */
 export interface EventPayloadMap {
   [GeneratedEventType.Initialized]: InitializedPayload;
@@ -692,6 +778,13 @@ export interface EventPayloadMap {
   [GeneratedEventType.MilestoneAmendmentProposed]: MilestoneAmendmentProposedPayload;
   [GeneratedEventType.MilestonesAmended]: MilestonesAmendedPayload;
   [GeneratedEventType.MilestoneProposalCancelled]: MilestoneProposalCancelledPayload;
+  [GeneratedEventType.ContractPaused]: ContractPausedPayload;
+  [GeneratedEventType.ContractUnpaused]: ContractUnpausedPayload;
+  [GeneratedEventType.AssetPauseChanged]: AssetPauseChangedPayload;
+  [GeneratedEventType.DisputeWithdrawn]: DisputeWithdrawnPayload;
+  [GeneratedEventType.RefundSplitProposed]: RefundSplitProposedPayload;
+  [GeneratedEventType.RefundSplitSettled]: RefundSplitSettledPayload;
+  [GeneratedEventType.RefundSplitCancelled]: RefundSplitCancelledPayload;
 }
 
 /** Events that move a trade's status, and where they move it to. */
@@ -708,4 +801,6 @@ export const EVENT_TO_TRADE_STATUS: Readonly<Partial<Record<GeneratedEventType, 
   [GeneratedEventType.DisputeInitiated]: "DISPUTED",
   [GeneratedEventType.TradeExpired]: "EXPIRED",
   [GeneratedEventType.DisputeQuorumResolved]: "COMPLETED",
+  [GeneratedEventType.DisputeWithdrawn]: "FUNDED",
+  [GeneratedEventType.RefundSplitSettled]: "COMPLETED",
 };
