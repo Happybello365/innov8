@@ -51,6 +51,8 @@ mod auth_matrix_exhaustive_tests {
         "is_paused",
         "is_asset_allowed",
         "get_asset_decimals",
+        "normalize_amount",
+        "get_milestone_amendment",
         "get_schema_version",
         "get_accrued_fees",
         "get_queued_operation",
@@ -254,6 +256,20 @@ mod auth_matrix_exhaustive_tests {
 
         fn funded(&self) -> u64 {
             self.f.funded_trade(1_000)
+        }
+
+        /// A funded trade with two milestones of 500.
+        fn staged(&self) -> u64 {
+            self.f.client().set_staged_release_enabled(&true);
+            let tid = self.created();
+            self.f.client().set_trade_tranches(
+                &tid,
+                &self.f.buyer,
+                &soroban_sdk::vec![&self.f.env, 500i128, 500i128],
+            );
+            self.f.mint(&self.f.buyer, 1_000);
+            self.f.client().deposit(&tid);
+            tid
         }
 
         fn delivered(&self) -> u64 {
@@ -487,6 +503,38 @@ mod auth_matrix_exhaustive_tests {
                 let bps = 5_000u32;
                 let reason = fx.text("QmMatrixReason");
                 args!(fx; tid, who, bps, reason)
+            },
+        ));
+        c.push(claimed(
+            "propose_milestone_amendment",
+            &[Role::Buyer, Role::Seller],
+            |fx, who| {
+                let tid = fx.staged();
+                let milestones = soroban_sdk::vec![&fx.f.env, 400i128, 600i128];
+                args!(fx; tid, who, milestones)
+            },
+        ));
+        // The buyer proposed, so only the seller can accept.
+        c.push(claimed(
+            "accept_milestone_amendment",
+            &[Role::Seller],
+            |fx, who| {
+                let tid = fx.staged();
+                let milestones = soroban_sdk::vec![&fx.f.env, 400i128, 600i128];
+                fx.f.client()
+                    .propose_milestone_amendment(&tid, &fx.f.buyer, &milestones);
+                args!(fx; tid, who, milestones)
+            },
+        ));
+        c.push(claimed(
+            "cancel_milestone_amendment",
+            &[Role::Buyer, Role::Seller],
+            |fx, who| {
+                let tid = fx.staged();
+                let milestones = soroban_sdk::vec![&fx.f.env, 400i128, 600i128];
+                fx.f.client()
+                    .propose_milestone_amendment(&tid, &fx.f.buyer, &milestones);
+                args!(fx; tid, who)
             },
         ));
         c.push(claimed("pause", &[Role::Guardian], |fx, who| {

@@ -57,6 +57,10 @@ export enum GeneratedEventType {
   DisputePolicyUpdated = "DisputePolicyUpdated",
   CooperativeMember = "CooperativeMember",
   ParticipantReplaced = "ParticipantReplaced",
+  SettlementReceipt = "SettlementReceipt",
+  MilestoneAmendmentProposed = "MilestoneAmendmentProposed",
+  MilestonesAmended = "MilestonesAmended",
+  MilestoneProposalCancelled = "MilestoneProposalCancelled",
 }
 
 /**
@@ -113,6 +117,10 @@ export const TOPIC_TO_EVENT_TYPE: Readonly<Record<string, GeneratedEventType>> =
   "DSPPOL": GeneratedEventType.DisputePolicyUpdated,
   "COOPMB": GeneratedEventType.CooperativeMember,
   "PTCHG": GeneratedEventType.ParticipantReplaced,
+  "SETRCP": GeneratedEventType.SettlementReceipt,
+  "MSPROP": GeneratedEventType.MilestoneAmendmentProposed,
+  "MSAMND": GeneratedEventType.MilestonesAmended,
+  "MSCNCL": GeneratedEventType.MilestoneProposalCancelled,
 };
 
 /** Full topic tuple each event is published under. */
@@ -164,6 +172,10 @@ export const EVENT_TOPICS: Readonly<Record<GeneratedEventType, readonly string[]
   [GeneratedEventType.DisputePolicyUpdated]: ["DSPPOL"],
   [GeneratedEventType.CooperativeMember]: ["COOPMB"],
   [GeneratedEventType.ParticipantReplaced]: ["PTCHG"],
+  [GeneratedEventType.SettlementReceipt]: ["SETRCP"],
+  [GeneratedEventType.MilestoneAmendmentProposed]: ["MSPROP"],
+  [GeneratedEventType.MilestonesAmended]: ["MSAMND"],
+  [GeneratedEventType.MilestoneProposalCancelled]: ["MSCNCL"],
 };
 
 /** Field names of each event, in declaration order. */
@@ -215,6 +227,10 @@ export const EVENT_FIELDS: Readonly<Record<GeneratedEventType, readonly string[]
   [GeneratedEventType.DisputePolicyUpdated]: ["require_reason", "require_declaration", "schema_version"],
   [GeneratedEventType.CooperativeMember]: ["cooperative", "member", "approved", "schema_version"],
   [GeneratedEventType.ParticipantReplaced]: ["trade_id", "previous", "buyer", "seller", "schema_version"],
+  [GeneratedEventType.SettlementReceipt]: ["trade_id", "outcome", "token", "seller_amount", "buyer_refund", "fee_amount", "clawed_back", "total_amount", "settled_at", "schema_version"],
+  [GeneratedEventType.MilestoneAmendmentProposed]: ["trade_id", "proposer", "milestones", "schema_version"],
+  [GeneratedEventType.MilestonesAmended]: ["trade_id", "accepted_by", "milestones", "schema_version"],
+  [GeneratedEventType.MilestoneProposalCancelled]: ["trade_id", "cancelled_by", "schema_version"],
 };
 
 /** Payload of the `amana/initialized` event. */
@@ -586,6 +602,43 @@ export interface ParticipantReplacedPayload {
   schema_version: number;
 }
 
+/** Payload of the `SETRCP` event. */
+export interface SettlementReceiptPayload {
+  trade_id: bigint;
+  outcome: string;
+  token: string;
+  seller_amount: bigint;
+  buyer_refund: bigint;
+  fee_amount: bigint;
+  clawed_back: bigint;
+  total_amount: bigint;
+  settled_at: bigint;
+  schema_version: number;
+}
+
+/** Payload of the `MSPROP` event. */
+export interface MilestoneAmendmentProposedPayload {
+  trade_id: bigint;
+  proposer: string;
+  milestones: bigint[];
+  schema_version: number;
+}
+
+/** Payload of the `MSAMND` event. */
+export interface MilestonesAmendedPayload {
+  trade_id: bigint;
+  accepted_by: string;
+  milestones: bigint[];
+  schema_version: number;
+}
+
+/** Payload of the `MSCNCL` event. */
+export interface MilestoneProposalCancelledPayload {
+  trade_id: bigint;
+  cancelled_by: string;
+  schema_version: number;
+}
+
 /** Payload type for a given event type. */
 export interface EventPayloadMap {
   [GeneratedEventType.Initialized]: InitializedPayload;
@@ -635,6 +688,10 @@ export interface EventPayloadMap {
   [GeneratedEventType.DisputePolicyUpdated]: DisputePolicyUpdatedPayload;
   [GeneratedEventType.CooperativeMember]: CooperativeMemberPayload;
   [GeneratedEventType.ParticipantReplaced]: ParticipantReplacedPayload;
+  [GeneratedEventType.SettlementReceipt]: SettlementReceiptPayload;
+  [GeneratedEventType.MilestoneAmendmentProposed]: MilestoneAmendmentProposedPayload;
+  [GeneratedEventType.MilestonesAmended]: MilestonesAmendedPayload;
+  [GeneratedEventType.MilestoneProposalCancelled]: MilestoneProposalCancelledPayload;
 }
 
 /** Events that move a trade's status, and where they move it to. */
