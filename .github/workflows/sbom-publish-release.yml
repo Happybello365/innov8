@@ -1,0 +1,115 @@
+name: SBOM Publish Release
+
+# Publishes Software Bill of Materials (CycloneDX format) for backend and mobile
+# release artifacts. SBOMs are generated and attached to GitHub Releases per docs/sbom.md
+# Triggered on release publication and version tags (v*.*.*)
+on:
+  release:
+    types: [published]
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sbom-publish:
+    name: Publish SBOM (${{ matrix.component }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        component: [backend, mobile]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
+        with:
+          node-version: 22
+
+      - name: Generate CycloneDX SBOM for ${{ matrix.component }}
+        run: |
+          npx --yes @cyclonedx/cyclonedx-npm \
+            --output-format json \
+            --output-file "sbom-${{ matrix.component }}.cdx.json" \
+            "${{ matrix.component }}/package.json"
+          
+          echo "Generated SBOM for ${{ matrix.component }}"
+          ls -lh "sbom-${{ matrix.component }}.cdx.json"
+
+      - name: Validate SBOM
+        run: |
+          # Verify SBOM contains required CycloneDX fields
+          if grep -q '"bomFormat"' "sbom-${{ matrix.component }}.cdx.json" && \
+             grep -q '"specVersion"' "sbom-${{ matrix.component }}.cdx.json" && \
+             grep -q '"components"' "sbom-${{ matrix.component }}.cdx.json"; then
+            echo "✓ SBOM structure valid"
+          else
+            echo "✗ SBOM missing required CycloneDX fields"
+            exit 1
+          fi
+
+      - name: Attach SBOM to Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.event.release.tag_name || github.ref_name }}"
+          echo "Attaching SBOM to release: $TAG"
+          gh release upload "$TAG" "sbom-${{ matrix.component }}.cdx.json" \
+            --clobber \
+            --repo "${{ github.repository }}"
+          echo "✓ SBOM published for ${{ matrix.component }} release $TAG"
+
+      - name: Upload SBOM as artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: sbom-${{ matrix.component }}-${{ github.ref_name }}
+          path: sbom-${{ matrix.component }}.cdx.json
+          retention-days: 400
+
+  sbom-publish-report:
+    name: SBOM Publication Report
+    runs-on: ubuntu-latest
+    needs: sbom-publish
+    if: success()
+    steps:
+      - name: Generate publication report
+        run: |
+          cat > sbom-publication-report.txt <<'EOF'
+          # SBOM Publication Report
+          
+          Timestamp: $(date -u +%Y-%m-%dT%H:%M:%SZ)
+          Release Tag: ${{ github.ref_name }}
+          
+          ## Published Components
+          - backend: sbom-backend.cdx.json
+          - mobile: sbom-mobile.cdx.json
+          
+          ## Publication Status
+          ✓ All SBOMs successfully generated and published
+          ✓ Attached to GitHub Release
+          ✓ Available in workflow artifacts
+          
+          ## Owner
+          DevOps (@Ndifreke000)
+          
+          ## Documentation
+          See docs/sbom.md for SBOM consumption and vulnerability scanning procedures.
+          EOF
+          
+          cat sbom-publication-report.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload publication report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: sbom-publication-report
+          path: sbom-publication-report.txt
+          retention-days: 90
+
+      - name: Report completion
+        run: |
+          echo "✓ SBOM publication completed for release ${{ github.ref_name }}"
+          echo "Backend and mobile SBOMs published and attached to release"

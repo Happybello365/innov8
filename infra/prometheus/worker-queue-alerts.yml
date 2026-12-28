@@ -1,0 +1,116 @@
+# worker-queue-alerts.yml - Background job queue saturation alerting rules
+#
+# This file defines Prometheus alert rules for monitoring Bull/Redis job queue depth
+# and triggering pages/tickets when queue saturation indicates worker capacity issues.
+
+groups:
+  - name: worker-queue-saturation
+    interval: 30s
+    rules:
+      # Alert: Queue Saturation High
+      # Triggers when pending job count exceeds saturation threshold relative to configured concurrency
+      - alert: WorkerQueueSaturationHigh
+        expr: |
+          (
+            redis_key_length_total{key=~"bull:(webhook|contract_event|settlement|audit):(wait|delayed)"}
+            / on() group_left() 
+            worker_concurrency_configured{queue=~"webhook|contract_event|settlement|audit"}
+          ) > 2.0
+        for: 2m
+        annotations:
+          severity: warning
+          summary: "Worker queue {{ $labels.key }} saturation exceeds 200% of concurrency"
+          description: |
+            Queue {{ $labels.key }} has {{ $value | humanize }}x more pending jobs than configured concurrency.
+            Expected pending: ~{{ $value | div 2 | humanize }} jobs (should fit in concurrency window).
+            
+            Mitigation:
+            1. Check worker pod logs: kubectl logs -l app=backend,component=worker -n production
+            2. Review slow job execution times: SELECT AVG(DATEDIFF(MILLISECOND, startedAt, completedAt)) FROM ProcessedEvent WHERE processingType='webhook'
+            3. Increase concurrency if jobs are slow: kubectl set env deployment/worker BULL_CONCURRENCY=20 -n production
+            4. Scale worker replicas if CPU/memory is under-utilized: kubectl scale deployment worker --replicas=3 -n production
+        
+      # Alert: Queue Saturation Critical
+      # Triggers when queue reaches critical threshold (jobs may be dropped if queue limit is hit)
+      - alert: WorkerQueueSaturationCritical
+        expr: |
+          redis_key_length_total{key=~"bull:(webhook|contract_event|settlement|audit):(wait|delayed)"}
+          > 10000
+        for: 1m
+        annotations:
+          severity: critical
+          summary: "Worker queue {{ $labels.key }} CRITICAL — over 10k pending jobs"
+          description: |
+            Queue {{ $labels.key }} has exceeded 10,000 pending jobs. 
+            Risk: Jobs may be dropped or delayed indefinitely.
+            
+            Emergency actions:
+            1. IMMEDIATE: Scale worker replicas to max: kubectl scale deployment worker --replicas=5 -n production
+            2. Check for hung workers: kubectl top pods -l app=backend,component=worker -n production
+            3. Restart workers if hung: kubectl delete pods -l app=backend,component=worker -n production
+            4. Check Redis memory: redis-cli -u "$PROD_REDIS_URL" INFO memory
+            5. If Redis is full, purge old completed jobs: redis-cli -u "$PROD_REDIS_URL" EVAL "return redis.call('del', unpack(redis.call('keys', ARGV[1])))" 0 "bull:*:completed"
+            6. File an incident: https://github.com/{{ $labels.repo }}/issues/new?labels=incident,workers
+
+      # Alert: Worker Job Failure Rate High
+      # Triggers when too many jobs fail (retryable or permanent)
+      - alert: WorkerJobFailureRateHigh
+        expr: |
+          rate(worker_jobs_failed_total[5m])
+          > 0.1
+        for: 2m
+        annotations:
+          severity: warning
+          summary: "Worker job failure rate {{ $value | humanizePercentage }} (threshold: 10%)"
+          description: |
+            Worker job failure rate has exceeded 10% over the last 5 minutes.
+            Check job error categories: failed > {{ $value | mul 1000 }} jobs/sec
+            
+            Diagnosis:
+            1. Review recent errors: kubectl logs -l app=backend,component=worker -n production --since=5m | grep -i error
+            2. Check affected job types: SELECT type, COUNT(*) FROM ProcessedEvent WHERE status='failed' GROUP BY type ORDER BY COUNT(*) DESC
+            3. Check external service health (Stellar RPC, IPFS, Supabase): curl -s https://status.stellar.org/ ; curl -I https://ipfs.io
+            4. Verify database connectivity: psql "$PROD_DATABASE_URL" -c "SELECT 1"
+            5. If a specific job type fails persistently, disable it and open an incident
+
+      # Alert: Worker Job Processing Lag
+      # Triggers when oldest pending job has been waiting too long (indicates slow/hung workers)
+      - alert: WorkerJobProcessingLagHigh
+        expr: |
+          worker_job_oldest_pending_age_seconds
+          > 300
+        for: 3m
+        annotations:
+          severity: warning
+          summary: "Oldest pending worker job waiting {{ $value | humanizeDuration }}"
+          description: |
+            The oldest job in the queue has been pending for over 5 minutes.
+            Possible causes: workers are slow, hung, or under-provisioned.
+            
+            Actions:
+            1. Check worker CPU/memory utilization: kubectl top pods -l app=backend,component=worker -n production
+            2. Check job execution times: SELECT job_type, AVG(duration_ms) FROM worker_jobs_processed GROUP BY job_type ORDER BY AVG(duration_ms) DESC
+            3. If workers are CPU-bound, increase pod resource limits
+            4. If workers are I/O-bound, check database/Redis latency
+            5. Consider job batching or async offloading for heavy operations
+
+      # Alert: Worker Pod Restart Loop
+      # Triggers when worker pods are restarting frequently (indicates crash loop)
+      - alert: WorkerPodRestartLoop
+        expr: |
+          rate(kube_pod_container_status_restarts_total{pod=~"worker-.*"}[1h])
+          > 0.5
+        for: 2m
+        annotations:
+          severity: critical
+          summary: "Worker pod {{ $labels.pod }} restarting > 0.5x per hour"
+          description: |
+            Worker pod is in a restart loop (> 30 restarts/hour).
+            Likely causes: OOM, fatal exception, or config error.
+            
+            Diagnosis:
+            1. Check pod events: kubectl describe pod {{ $labels.pod }} -n production
+            2. Check crash logs: kubectl logs {{ $labels.pod }} -n production --previous --all-containers=true
+            3. Check memory usage: kubectl top pod {{ $labels.pod }} -n production
+            4. If OOM: increase memory limit in deployment
+            5. If exception: review code changes in last deployment

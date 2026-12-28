@@ -149,6 +149,18 @@ const ROUTES: Route[] = [
     toParams: () => ({}),
     toWebPath: () => `/trades`,
   },
+  {
+    // #662 — cooperative member invitation deep link.
+    path: 'cooperatives/:cooperativeId/invite/:inviteCode',
+    screen: 'CooperativeInvite',
+    match: /^\/?cooperatives\/([^/?#]+)\/invite\/([^/?#]+)\/?$/,
+    toParams: (m) => ({
+      cooperativeId: decodeURIComponent(m[1]),
+      inviteCode: decodeURIComponent(m[2]),
+    }),
+    toWebPath: (p) =>
+      `/cooperatives/${encodeURIComponent(p.cooperativeId)}/invite/${encodeURIComponent(p.inviteCode)}`,
+  },
 
 ];
 

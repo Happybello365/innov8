@@ -284,6 +284,224 @@ Mark trade as delivered by buyer (proof-of-delivery).
 
 Seller releases escrowed funds (completes successful trade).
 
-**Authentication
+**Authentication:** Required
 
-/* … truncated 3032 chars — edit only what you need near the top … */
+**Path Parameters:**
+
+- `id` (string, required): Trade ID
+
+**Request Body:**
+
+```json
+{}
+```
+
+**Response (200 OK):**
+
+```json
+{
+  "transactionXdr": "AAAAAgAAAAC7VVeJ...",
+  "hash": "abcd1234...",
+  "status": "COMPLETED"
+}
+```
+
+---
+
+#### POST /trades/:id/dispute - Initiate Dispute
+
+Open a dispute for a trade (within 48 hours of completion).
+
+**Authentication:** Required
+
+**Rate Limiting:** 5 disputes per hour per wallet
+
+**Path Parameters:**
+
+- `id` (string, required): Trade ID
+
+**Request Body:**
+
+```json
+{
+  "reason": "Goods did not match specification; rice quality was poor",
+  "category": "product_quality",
+  "categoryId": 1
+}
+```
+
+**Parameters:**
+
+- `reason` (string, required): Dispute reason (min 10 characters)
+- `category` (string, optional): Category name for free-form disputes
+- `categoryId` (number, optional): Category ID from predefined categories
+
+**Validation:**
+
+- Trade must be in `FUNDED` or `DELIVERED` status
+- Either `category` or `categoryId` must be provided
+- One dispute per trade maximum
+
+**Response (201 Created):**
+
+```json
+{
+  "id": "dispute-uuid-456",
+  "tradeId": "trade-uuid-123",
+  "initiatedBy": "GXXXXXXX...",
+  "reason": "Goods did not match specification; rice quality was poor",
+  "category": "product_quality",
+  "status": "OPEN",
+  "createdAt": "2026-06-24T11:15:00Z"
+}
+```
+
+---
+
+### Manifest
+
+#### POST /trades/:id/manifest - Upload Trade Manifest
+
+Upload proof-of-delivery manifest (video + metadata).
+
+**Authentication:** Required
+
+**Path Parameters:**
+
+- `id` (string, required): Trade ID
+
+**Request Body (multipart/form-data):**
+
+```
+manifest (file): Video file (max 500MB)
+metadata (JSON): {"timestamp": "2026-06-24T10:30:00Z", "coordinates": {"lat": 6.5244, "lng": 3.3792}}
+```
+
+**Response (201 Created):**
+
+```json
+{
+  "tradeId": "trade-uuid-123",
+  "cid": "QmXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "status": "uploaded",
+  "metadata": {
+    "timestamp": "2026-06-24T10:30:00Z",
+    "coordinates": { "lat": 6.5244, "lng": 3.3792 }
+  },
+  "createdAt": "2026-06-24T10:30:00Z"
+}
+```
+
+---
+
+### Evidence
+
+#### GET /trades/:id/evidence - Retrieve Evidence
+
+Get all evidence associated with a trade.
+
+**Authentication:** Required
+
+**Path Parameters:**
+
+- `id` (string, required): Trade ID
+
+**Response (200 OK):**
+
+```json
+{
+  "tradeId": "trade-uuid-123",
+  "evidence": [
+    {
+      "cid": "QmXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+      "type": "video",
+      "uploadedAt": "2026-06-24T10:30:00Z",
+      "uploadedBy": "GXXXXXXX..."
+    }
+  ]
+}
+```
+
+---
+
+#### GET /evidence/:cid/stream - Stream Evidence
+
+Stream evidence file by IPFS content identifier.
+
+**Authentication:** Required (optional for public evidence)
+
+**Path Parameters:**
+
+- `cid` (string, required): IPFS content identifier
+
+**Response (200 OK):**
+
+```
+Content-Type: video/mp4 (or appropriate media type)
+Content-Length: <bytes>
+Content-Disposition: attachment; filename="evidence-trade-123.mp4"
+
+[Binary video stream]
+```
+
+---
+
+### Audit Trail
+
+#### GET /trades/:id/history - Trade Audit Trail
+
+Retrieve immut
+
+---
+
+## Trade Completion Event Taxonomy
+
+### Intended users
+- **Operations and support engineers** monitoring trade lifecycle health and settlement outcomes.
+- **Product and pilot leads** tracking pilot progress and completion rates.
+- **Data and analytics consumers** building operational measures without personal data.
+
+### Inputs
+Trade completion events are derived from existing trade lifecycle records and settlement status updates. Inputs are limited to:
+- `trade_id` (opaque identifier)
+- `event_type` (taxonomy value below)
+- `occurred_at` (UTC timestamp)
+- `settlement_status` (where applicable)
+- `failure_reason_code` (categorical code, never free-text personal data)
+
+No secrets, credentials, wallet addresses, names, emails, or other unnecessary personal data may be included in event payloads.
+
+### Event taxonomy
+Use consistent trade and settlement terminology across all producers and consumers:
+
+| Event type | Meaning | Terminal |
+| --- | --- | --- |
+| `trade.created` | Trade request accepted and recorded. | No |
+| `trade.submitted` | Trade submitted to the execution venue. | No |
+| `trade.executed` | Trade execution confirmed by the venue. | No |
+| `trade.settled` | Settlement completed successfully. | Yes (success) |
+| `trade.failed` | Trade failed before execution; see `failure_reason_code`. | Yes (failure) |
+| `trade.cancelled` | Trade cancelled before execution. | Yes (failure) |
+| `trade.settlement_failed` | Execution occurred but settlement did not complete. | Yes (failure) |
+
+`failure_reason_code` values are categorical (for example `insufficient_funds`, `venue_rejected`, `timeout`, `settlement_rejected`) and must not contain personal data.
+
+### Measurable outcome
+- **Trade completion rate**: `trade.settled` divided by terminal trade events over a defined window.
+- **Settlement failure rate**: `trade.settlement_failed` divided by executed trades.
+- **Pilot progress**: count of `trade.settled` events per pilot cohort over time.
+
+### Validation scenarios
+Representative successful and failure lifecycle cases:
+
+1. **Successful trade**: `trade.created` → `trade.submitted` → `trade.executed` → `trade.settled`.
+2. **Pre-execution failure**: `trade.created` → `trade.failed` with `failure_reason_code`.
+3. **Cancellation**: `trade.created` → `trade.cancelled`.
+4. **Settlement failure**: `trade.created` → `trade.submitted` → `trade.executed` → `trade.settlement_failed` with `failure_reason_code`.
+
+Regression expectation: existing trade lifecycle behavior and authorization remain unchanged; events are additive and do not alter trade execution or settlement logic.
+
+### User-facing behavior and operational configuration
+- Event emission is additive and does not change user-facing trade flows.
+- Operational dashboards and alerts consume the taxonomy above; configuration of retention and aggregation windows is managed by the data platform and must preserve data minimization.
+- Authorization and privacy requirements remain intact: only authorized operational roles may access aggregated trade completion metrics.
