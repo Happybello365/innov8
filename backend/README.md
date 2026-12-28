@@ -165,6 +165,187 @@ include wallet addresses, personal data, or secrets.
 - **Failure**: an API error (non-2xx) is surfaced as an error state, not as
   empty-state guidance, so users can distinguish "no trades" from "could not load".
 
+## Pilot Operations
+
+The pilot runbooks below describe how coordinators and participants operate
+Amana during a pilot cohort. They follow the README safeguards: cooperative
+eligibility is verified before onboarding, wallet keys and secrets are never
+requested or shared in any channel, only the minimum personal data needed for
+a trade is collected, and disputes are escalated to a mediator rather than
+settled off-platform.
+
+### Pilot Incident Communication Templates
+
+Runbook and message templates: [`docs/pilot-incident-communication.md`](docs/pilot-incident-communication.md).
+
+- **Coordinator responsibilities**: triage the incident, classify severity,
+  send the matching template within the SLA window, keep a single incident
+  thread, and record the resolution.
+- **Participant responsibilities**: report the incident with the trade ID and
+  a description of the symptom, never include wallet seed phrases, private
+  keys, or full identity documents, and confirm receipt of the resolution.
+- **Completion point**: the incident is complete once the coordinator posts
+  the resolution template and the affected participant acknowledges it, or
+  the incident is handed to a mediator for dispute escalation.
+- **Safeguards**: templates never ask for secrets; payment or wallet issues
+  are routed to the wallet-safety checklist; disputes are escalated to a
+  mediator per the README escalation expectations.
+
+Operational configuration (environment variables, all optional with the
+defaults shown):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PILOT_INCIDENT_NOTIFY_CHANNEL` | `email` | Delivery channel for incident templates (`email`, `in_app`, `webhook`). |
+| `PILOT_INCIDENT_WEBHOOK_URL` | _(unset)_ | Destination for `webhook` delivery; required only when the channel is `webhook`. |
+| `PILOT_INCIDENT_SLA_SEV1_MINUTES` | `60` | Response SLA for critical incidents (funds at risk, settlement failure). |
+| `PILOT_INCIDENT_SLA_SEV2_MINUTES` | `240` | Response SLA for degraded incidents (delayed evidence, notification failures). |
+| `PILOT_INCIDENT_SLA_SEV3_MINUTES` | `1440` | Response SLA for informational incidents. |
+| `PILOT_INCIDENT_ESCALATION_CONTACT` | _(unset)_ | Mediator/on-call contact used when an incident is escalated. |
+
+Pilot-ready checklist:
+
+- [ ] Coordinator can classify an incident and select the matching template.
+- [ ] Templates contain no request for secrets or unnecessary personal data.
+- [ ] SLA thresholds are configured for the cohort and delivery channel is reachable.
+- [ ] Escalation path to a mediator is confirmed for dispute-related incidents.
+- [ ] A representative scenario (e.g. delayed Proof-of-Delivery upload) completes end to end.
+
+### Cohort Feedback Follow-Up Actions Tracker
+
+Service and API behavior: `src/services/pilotFeedbackTracker.ts` and
+`src/routes/pilotFeedback.ts` (mounted under the versioned API prefix).
+
+- **Authorization**: coordinators (admin role) create, assign, and close
+  actions; participants may only view actions linked to their own cohort
+  membership and submit feedback for their own trades. All routes require
+  authentication; admin routes use the existing admin auth middleware.
+- **Data minimization**: actions store a cohort ID, category, summary, owner
+  role, due date, and status. Free-text fields are length-limited and must not
+  contain wallet secrets, credentials, or personal identifiers beyond the
+  participant's platform user ID.
+- **Status lifecycle**: `open` → `in_progress` → `blocked` (optional) →
+  `done` → `verified`. Only coordinators move an action to `verified`.
+- **Completion criteria**: the cohort feedback cycle is complete when every
+  action is `verified` or explicitly `closed` with a documented rationale,
+  and the cohort summary has been shared with participants.
+- **Responsibilities**: participants submit feedback and confirm whether an
+  action resolved their concern; coordinators triage feedback into actions,
+  assign owners, and verify outcomes.
+
+Pilot-ready checklist:
+
+- [ ] Participant can submit feedback for their own trade only.
+- [ ] Coordinator can create, assign, and verify a follow-up action.
+- [ ] Non-coordinator requests to admin endpoints are rejected.
+- [ ] Action payloads reject or omit secrets and unnecessary personal data.
+- [ ] A representative feedback item moves from `open` to `verified`.
+
+### Settlement Funnel Metric Definitions
+
+Metric catalog: [`docs/settlement-funnel-metrics.md`](docs/settlement-funnel-metrics.md).
+
+- **Intended users**: pilot coordinators, operations, and product/data
+  analysts tracking trade completion and settlement outcomes.
+- **Inputs**: trade lifecycle events (trade created, escrow funded,
+  evidence submitted, delivery confirmed, settlement initiated, settlement
+  completed or failed) keyed by trade ID and cohort, with no personal data.
+- **Terminology**: uses the repository's trade and settlement terms
+  consistently — *trade*, *escrow*, *Proof-of-Delivery*, *settlement*,
+  *dispute* — and distinguishes *completed*, *failed*, and *disputed*
+  outcomes.
+- **Exposure**: metrics are computed by `src/services/settlementFunnelMetrics.ts`
+  and exposed read-only to coordinators via the admin metrics endpoint; no
+  raw participant data is returned.
+- **Validation**: representative successful and failure scenarios (completed
+  trade, failed settlement, disputed trade) are covered by tests.
+
+Pilot-ready checklist:
+
+- [ ] Each funnel stage has a documented definition and formula.
+- [ ] Successful, failed, and disputed trade scenarios produce expected counts.
+- [ ] Output contains no secrets or unnecessary personal data.
+- [ ] Coordinators can read the metrics for their cohort.
+
+### Pilot Verification Commands
+
+```bash
+# Pilot incident communication, feedback tracker, and settlement funnel tests
+npx jest --config jest.config.js --forceExit --testPathPatterns='pilot|settlement-funnel' --verbose
+```
+
+## Cooperative Exit and Data Export
+
+The pilot cooperative exit workflow lets a cooperative wind down on Amana and
+take its data with it. This section covers the backend/operational side; the
+participant-facing steps and the pilot checklist live in the repository README.
+
+### Responsibilities
+
+- **Coordinator** (cooperative admin): initiates the exit, confirms that all
+  open trades are settled or escalated, and requests the cooperative-level
+  export. The coordinator is the only role allowed to call the cooperative
+  export endpoint.
+- **Participants**: review and download their own data through the existing
+  account export route before the cooperative is archived. Participants do not
+  need coordinator credentials to export their own data.
+- **Mediator**: owns any trade still in dispute. An exit cannot complete while
+  a dispute is open; the coordinator must wait for mediator resolution or
+  escalation per the README dispute-escalation guidance.
+
+### Endpoints and authorization
+
+- `GET /api/v1/cooperatives/:cooperativeId/export` — cooperative-level export.
+  Requires an authenticated coordinator session scoped to that cooperative
+  (JWT plus cooperative membership check). Non-coordinators and coordinators of
+  other cooperatives receive `403`.
+- `GET /api/v1/account/export` — existing per-account data export. Requires an
+  authenticated session for the account being exported; used by participants
+  during exit.
+- `DELETE /api/v1/account` — existing account deletion route. Unchanged by this
+  workflow; it remains the way a participant removes their own account after
+  exporting.
+
+### Data minimization and privacy
+
+- Exports contain only data the caller is authorized to see: trade metadata,
+  settlement records, and cooperative membership for the requesting
+  cooperative. They never include wallet private keys, seed phrases, API
+  credentials, or other secrets, and never include participants' personal data
+  beyond what the participant already shared with the cooperative.
+- Evidence files (Proof-of-Delivery videos, photos, documents) are referenced by
+  their existing IPFS identifiers rather than re-uploaded or bundled; retention
+  and deletion follow [`docs/evidence-data-lifecycle.md`](docs/evidence-data-lifecycle.md).
+- Export requests are logged with the requesting user and cooperative for audit
+  purposes only.
+
+### Export snapshots and retention
+
+- Each cooperative export is stored as a snapshot record tied to the
+  cooperative and the requesting coordinator, so the export can be re-downloaded
+  during the exit window without regenerating it.
+- Snapshots are retained for the pilot exit window configured by
+  `COOPERATIVE_EXPORT_RETENTION_DAYS` (default 30 days) and then purged by the
+  existing cleanup job. Account-level exports follow the same retention setting.
+- Operators must ensure the storage bucket used for export snapshots is private
+  and that the cleanup job is scheduled in the deployment environment.
+
+### Completion point
+
+The workflow is complete when: every open trade is settled or resolved by a
+mediator, the coordinator has downloaded the cooperative export snapshot, and
+each participant has exported their own data (or explicitly declined). After
+that point the cooperative is archived and the snapshot is subject to the
+retention window above.
+
+### Required configuration
+
+- Coordinator authentication (JWT signing keys and cooperative membership data)
+  must be configured as for the existing admin/auth routes.
+- `COOPERATIVE_EXPORT_RETENTION_DAYS` — snapshot retention window in days.
+- Private storage credentials for export snapshots, as used by the existing
+  evidence storage configuration.
+
 ## Notes
 
 - `prisma/` contains schema and seed logic for the backend database.
@@ -174,3 +355,4 @@ include wallet addresses, personal data, or secrets.
 ## Repository Scope
 
 This backend service lives inside the `backend/` folder of the Amana monorepo and provides the API, database, and infrastructure integration for the project.
+

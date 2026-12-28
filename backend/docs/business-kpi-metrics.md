@@ -291,3 +291,18 @@ and `amana_trades_total{event="expired"}`.
 2. `curl http://localhost:9464/metrics | grep amana_trades`
 3. Create, fund, and release a trade through the API.
 4. Re-curl; counters should have incremented as expected.
+
+For the time-based histograms, look for `amana_trade_time_to_fund_ms_bucket`
+and `amana_trade_time_to_release_ms_bucket` lines.
+
+---
+
+## Implementation files
+
+| File | Role |
+|---|---|
+| `src/lib/metrics.ts` | Metric definitions and `record*` functions |
+| `src/services/eventHandlers.ts` | Wires funnel counters + GMV to on-chain events |
+| `src/services/trade.service.ts` | Wires `created` counter to DB-side creation |
+| `src/services/tradeExpiry.service.ts` | Wires `expired` counter to the sweeper |
+
