@@ -18,6 +18,9 @@ export enum GeneratedEventType {
   ContractUpgraded = "ContractUpgraded",
   DeliveryConfirmed = "DeliveryConfirmed",
   FundsReleased = "FundsReleased",
+  MilestonesAllocated = "MilestonesAllocated",
+  MilestoneReleased = "MilestoneReleased",
+  MilestoneSettled = "MilestoneSettled",
   DisputeResolved = "DisputeResolved",
   EvidenceSubmitted = "EvidenceSubmitted",
   DisputeInitiated = "DisputeInitiated",
@@ -62,6 +65,9 @@ export const TOPIC_TO_EVENT_TYPE: Readonly<Record<string, GeneratedEventType>> =
   "UPGRAD": GeneratedEventType.ContractUpgraded,
   "DELCNF": GeneratedEventType.DeliveryConfirmed,
   "RELSD": GeneratedEventType.FundsReleased,
+  "MSALLOC": GeneratedEventType.MilestonesAllocated,
+  "MSRLS": GeneratedEventType.MilestoneReleased,
+  "MSPSTL": GeneratedEventType.MilestoneSettled,
   "DISRES": GeneratedEventType.DisputeResolved,
   "EVDSUB": GeneratedEventType.EvidenceSubmitted,
   "DISINI": GeneratedEventType.DisputeInitiated,
@@ -101,6 +107,9 @@ export const EVENT_TOPICS: Readonly<Record<GeneratedEventType, readonly string[]
   [GeneratedEventType.ContractUpgraded]: ["UPGRAD"],
   [GeneratedEventType.DeliveryConfirmed]: ["DELCNF"],
   [GeneratedEventType.FundsReleased]: ["RELSD"],
+  [GeneratedEventType.MilestonesAllocated]: ["MSALLOC"],
+  [GeneratedEventType.MilestoneReleased]: ["MSRLS"],
+  [GeneratedEventType.MilestoneSettled]: ["MSPSTL"],
   [GeneratedEventType.DisputeResolved]: ["DISRES"],
   [GeneratedEventType.EvidenceSubmitted]: ["EVDSUB"],
   [GeneratedEventType.DisputeInitiated]: ["DISINI"],
@@ -140,6 +149,9 @@ export const EVENT_FIELDS: Readonly<Record<GeneratedEventType, readonly string[]
   [GeneratedEventType.ContractUpgraded]: ["admin", "new_wasm_hash"],
   [GeneratedEventType.DeliveryConfirmed]: ["trade_id", "delivered_at"],
   [GeneratedEventType.FundsReleased]: ["trade_id", "seller_amount", "fee_amount"],
+  [GeneratedEventType.MilestonesAllocated]: ["trade_id", "milestone_count", "total_amount"],
+  [GeneratedEventType.MilestoneReleased]: ["trade_id", "milestone_index", "seller_amount", "fee_amount"],
+  [GeneratedEventType.MilestoneSettled]: ["trade_id", "milestone_index", "delivered_amount", "seller_payout", "fee_amount", "buyer_refund"],
   [GeneratedEventType.DisputeResolved]: ["trade_id", "seller_payout", "buyer_refund", "mediator"],
   [GeneratedEventType.EvidenceSubmitted]: ["trade_id", "submitter", "evidence_hash"],
   [GeneratedEventType.DisputeInitiated]: ["trade_id", "initiator", "reason_hash"],
@@ -221,6 +233,31 @@ export interface FundsReleasedPayload {
   trade_id: bigint;
   seller_amount: bigint;
   fee_amount: bigint;
+}
+
+/** Payload of the `MSALLOC` event. */
+export interface MilestonesAllocatedPayload {
+  trade_id: bigint;
+  milestone_count: number;
+  total_amount: bigint;
+}
+
+/** Payload of the `MSRLS` event. */
+export interface MilestoneReleasedPayload {
+  trade_id: bigint;
+  milestone_index: number;
+  seller_amount: bigint;
+  fee_amount: bigint;
+}
+
+/** Payload of the `MSPSTL` event. */
+export interface MilestoneSettledPayload {
+  trade_id: bigint;
+  milestone_index: number;
+  delivered_amount: bigint;
+  seller_payout: bigint;
+  fee_amount: bigint;
+  buyer_refund: bigint;
 }
 
 /** Payload of the `DISRES` event. */
@@ -447,6 +484,9 @@ export interface EventPayloadMap {
   [GeneratedEventType.ContractUpgraded]: ContractUpgradedPayload;
   [GeneratedEventType.DeliveryConfirmed]: DeliveryConfirmedPayload;
   [GeneratedEventType.FundsReleased]: FundsReleasedPayload;
+  [GeneratedEventType.MilestonesAllocated]: MilestonesAllocatedPayload;
+  [GeneratedEventType.MilestoneReleased]: MilestoneReleasedPayload;
+  [GeneratedEventType.MilestoneSettled]: MilestoneSettledPayload;
   [GeneratedEventType.DisputeResolved]: DisputeResolvedPayload;
   [GeneratedEventType.EvidenceSubmitted]: EvidenceSubmittedPayload;
   [GeneratedEventType.DisputeInitiated]: DisputeInitiatedPayload;
@@ -483,6 +523,9 @@ export const EVENT_TO_TRADE_STATUS: Readonly<Partial<Record<GeneratedEventType, 
   [GeneratedEventType.TradeCancelled]: "CANCELLED",
   [GeneratedEventType.DeliveryConfirmed]: "DELIVERED",
   [GeneratedEventType.FundsReleased]: "COMPLETED",
+  [GeneratedEventType.MilestonesAllocated]: "CREATED",
+  [GeneratedEventType.MilestoneReleased]: "DELIVERED",
+  [GeneratedEventType.MilestoneSettled]: "COMPLETED",
   [GeneratedEventType.DisputeResolved]: "COMPLETED",
   [GeneratedEventType.DisputeInitiated]: "DISPUTED",
   [GeneratedEventType.TradeExpired]: "EXPIRED",

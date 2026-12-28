@@ -10,7 +10,7 @@ pub const EVENT_SCHEMA_VERSION: u32 = 1;
 ///
 /// Tests assert emitted topics against these constants, so a rename in
 /// the contract that is not reflected in the schema fails the suite.
-pub const EVENT_TOPICS: [(&str, &[&str]); 35] = [
+pub const EVENT_TOPICS: [(&str, &[&str]); 38] = [
     ("InitializedEvent", &["amana", "initialized"]),
     ("TradeCreatedEvent", &["TRDCRT"]),
     ("TradeFundedEvent", &["TRDFND"]),
@@ -19,6 +19,9 @@ pub const EVENT_TOPICS: [(&str, &[&str]); 35] = [
     ("ContractUpgradedEvent", &["UPGRAD"]),
     ("DeliveryConfirmedEvent", &["DELCNF"]),
     ("FundsReleasedEvent", &["RELSD"]),
+    ("MilestonesAllocatedEvent", &["MSALLOC"]),
+    ("MilestoneReleasedEvent", &["MSRLS"]),
+    ("MilestoneSettledEvent", &["MSPSTL"]),
     ("DisputeResolvedEvent", &["DISRES"]),
     ("EvidenceSubmittedEvent", &["EVDSUB"]),
     ("DisputeInitiatedEvent", &["DISINI"]),
@@ -49,7 +52,7 @@ pub const EVENT_TOPICS: [(&str, &[&str]); 35] = [
 ];
 
 /// Field names of every event, in declaration order.
-pub const EVENT_FIELDS: [(&str, &[&str]); 35] = [
+pub const EVENT_FIELDS: [(&str, &[&str]); 38] = [
     ("InitializedEvent", &["admin", "fee_bps", "timestamp"]),
     ("TradeCreatedEvent", &["trade_id", "buyer", "seller", "amount"]),
     ("TradeFundedEvent", &["trade_id", "amount"]),
@@ -58,6 +61,9 @@ pub const EVENT_FIELDS: [(&str, &[&str]); 35] = [
     ("ContractUpgradedEvent", &["admin", "new_wasm_hash"]),
     ("DeliveryConfirmedEvent", &["trade_id", "delivered_at"]),
     ("FundsReleasedEvent", &["trade_id", "seller_amount", "fee_amount"]),
+    ("MilestonesAllocatedEvent", &["trade_id", "milestone_count", "total_amount"]),
+    ("MilestoneReleasedEvent", &["trade_id", "milestone_index", "seller_amount", "fee_amount"]),
+    ("MilestoneSettledEvent", &["trade_id", "milestone_index", "delivered_amount", "seller_payout", "fee_amount", "buyer_refund"]),
     ("DisputeResolvedEvent", &["trade_id", "seller_payout", "buyer_refund", "mediator"]),
     ("EvidenceSubmittedEvent", &["trade_id", "submitter", "evidence_hash"]),
     ("DisputeInitiatedEvent", &["trade_id", "initiator", "reason_hash"]),
