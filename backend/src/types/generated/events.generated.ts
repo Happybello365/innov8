@@ -18,6 +18,9 @@ export enum GeneratedEventType {
   ContractUpgraded = "ContractUpgraded",
   DeliveryConfirmed = "DeliveryConfirmed",
   FundsReleased = "FundsReleased",
+  MilestonesAllocated = "MilestonesAllocated",
+  MilestoneReleased = "MilestoneReleased",
+  MilestoneSettled = "MilestoneSettled",
   DisputeResolved = "DisputeResolved",
   EvidenceSubmitted = "EvidenceSubmitted",
   DisputeInitiated = "DisputeInitiated",
@@ -45,6 +48,10 @@ export enum GeneratedEventType {
   MediatorWeightUpdated = "MediatorWeightUpdated",
   DeadlineExtensionBudget = "DeadlineExtensionBudget",
   ExtensionPolicyUpdated = "ExtensionPolicyUpdated",
+  SellerDeliveryConfirmed = "SellerDeliveryConfirmed",
+  BuyerDeliveryAccepted = "BuyerDeliveryAccepted",
+  DisputeResponded = "DisputeResponded",
+  DisputeResponseWindowSet = "DisputeResponseWindowSet",
   DecisionReason = "DecisionReason",
   ConflictDeclared = "ConflictDeclared",
   DisputePolicyUpdated = "DisputePolicyUpdated",
@@ -67,6 +74,9 @@ export const TOPIC_TO_EVENT_TYPE: Readonly<Record<string, GeneratedEventType>> =
   "UPGRAD": GeneratedEventType.ContractUpgraded,
   "DELCNF": GeneratedEventType.DeliveryConfirmed,
   "RELSD": GeneratedEventType.FundsReleased,
+  "MSALLOC": GeneratedEventType.MilestonesAllocated,
+  "MSRLS": GeneratedEventType.MilestoneReleased,
+  "MSPSTL": GeneratedEventType.MilestoneSettled,
   "DISRES": GeneratedEventType.DisputeResolved,
   "EVDSUB": GeneratedEventType.EvidenceSubmitted,
   "DISINI": GeneratedEventType.DisputeInitiated,
@@ -94,6 +104,10 @@ export const TOPIC_TO_EVENT_TYPE: Readonly<Record<string, GeneratedEventType>> =
   "MEDWGT": GeneratedEventType.MediatorWeightUpdated,
   "DEDBGT": GeneratedEventType.DeadlineExtensionBudget,
   "EXTPOL": GeneratedEventType.ExtensionPolicyUpdated,
+  "SLRCNF": GeneratedEventType.SellerDeliveryConfirmed,
+  "BYRACC": GeneratedEventType.BuyerDeliveryAccepted,
+  "DSPRSP": GeneratedEventType.DisputeResponded,
+  "RSPWIN": GeneratedEventType.DisputeResponseWindowSet,
   "MEDRSN": GeneratedEventType.DecisionReason,
   "CNFDCL": GeneratedEventType.ConflictDeclared,
   "DSPPOL": GeneratedEventType.DisputePolicyUpdated,
@@ -111,6 +125,9 @@ export const EVENT_TOPICS: Readonly<Record<GeneratedEventType, readonly string[]
   [GeneratedEventType.ContractUpgraded]: ["UPGRAD"],
   [GeneratedEventType.DeliveryConfirmed]: ["DELCNF"],
   [GeneratedEventType.FundsReleased]: ["RELSD"],
+  [GeneratedEventType.MilestonesAllocated]: ["MSALLOC"],
+  [GeneratedEventType.MilestoneReleased]: ["MSRLS"],
+  [GeneratedEventType.MilestoneSettled]: ["MSPSTL"],
   [GeneratedEventType.DisputeResolved]: ["DISRES"],
   [GeneratedEventType.EvidenceSubmitted]: ["EVDSUB"],
   [GeneratedEventType.DisputeInitiated]: ["DISINI"],
@@ -138,6 +155,10 @@ export const EVENT_TOPICS: Readonly<Record<GeneratedEventType, readonly string[]
   [GeneratedEventType.MediatorWeightUpdated]: ["MEDWGT"],
   [GeneratedEventType.DeadlineExtensionBudget]: ["DEDBGT"],
   [GeneratedEventType.ExtensionPolicyUpdated]: ["EXTPOL"],
+  [GeneratedEventType.SellerDeliveryConfirmed]: ["SLRCNF"],
+  [GeneratedEventType.BuyerDeliveryAccepted]: ["BYRACC"],
+  [GeneratedEventType.DisputeResponded]: ["DSPRSP"],
+  [GeneratedEventType.DisputeResponseWindowSet]: ["RSPWIN"],
   [GeneratedEventType.DecisionReason]: ["MEDRSN"],
   [GeneratedEventType.ConflictDeclared]: ["CNFDCL"],
   [GeneratedEventType.DisputePolicyUpdated]: ["DSPPOL"],
@@ -155,6 +176,9 @@ export const EVENT_FIELDS: Readonly<Record<GeneratedEventType, readonly string[]
   [GeneratedEventType.ContractUpgraded]: ["admin", "new_wasm_hash"],
   [GeneratedEventType.DeliveryConfirmed]: ["trade_id", "delivered_at"],
   [GeneratedEventType.FundsReleased]: ["trade_id", "seller_amount", "fee_amount"],
+  [GeneratedEventType.MilestonesAllocated]: ["trade_id", "milestone_count", "total_amount"],
+  [GeneratedEventType.MilestoneReleased]: ["trade_id", "milestone_index", "seller_amount", "fee_amount"],
+  [GeneratedEventType.MilestoneSettled]: ["trade_id", "milestone_index", "delivered_amount", "seller_payout", "fee_amount", "buyer_refund"],
   [GeneratedEventType.DisputeResolved]: ["trade_id", "seller_payout", "buyer_refund", "mediator"],
   [GeneratedEventType.EvidenceSubmitted]: ["trade_id", "submitter", "evidence_hash"],
   [GeneratedEventType.DisputeInitiated]: ["trade_id", "initiator", "reason_hash"],
@@ -182,6 +206,10 @@ export const EVENT_FIELDS: Readonly<Record<GeneratedEventType, readonly string[]
   [GeneratedEventType.MediatorWeightUpdated]: ["mediator", "weight", "schema_version"],
   [GeneratedEventType.DeadlineExtensionBudget]: ["trade_id", "extensions_used", "extensions_remaining", "original_deadline", "extended_by_secs", "extension_secs_remaining", "schema_version"],
   [GeneratedEventType.ExtensionPolicyUpdated]: ["max_extensions", "max_total_extension_secs", "schema_version"],
+  [GeneratedEventType.SellerDeliveryConfirmed]: ["trade_id", "seller", "delivery_hash", "confirmed_at", "schema_version"],
+  [GeneratedEventType.BuyerDeliveryAccepted]: ["trade_id", "buyer", "delivery_hash", "accepted_at", "schema_version"],
+  [GeneratedEventType.DisputeResponded]: ["trade_id", "respondent", "response_hash", "responded_at", "schema_version"],
+  [GeneratedEventType.DisputeResponseWindowSet]: ["window_secs", "schema_version"],
   [GeneratedEventType.DecisionReason]: ["trade_id", "mediator", "seller_gets_bps", "reason_hash", "decided_at", "schema_version"],
   [GeneratedEventType.ConflictDeclared]: ["trade_id", "mediator", "has_conflict", "declared_at", "schema_version"],
   [GeneratedEventType.DisputePolicyUpdated]: ["require_reason", "require_declaration", "schema_version"],
@@ -241,6 +269,31 @@ export interface FundsReleasedPayload {
   trade_id: bigint;
   seller_amount: bigint;
   fee_amount: bigint;
+}
+
+/** Payload of the `MSALLOC` event. */
+export interface MilestonesAllocatedPayload {
+  trade_id: bigint;
+  milestone_count: number;
+  total_amount: bigint;
+}
+
+/** Payload of the `MSRLS` event. */
+export interface MilestoneReleasedPayload {
+  trade_id: bigint;
+  milestone_index: number;
+  seller_amount: bigint;
+  fee_amount: bigint;
+}
+
+/** Payload of the `MSPSTL` event. */
+export interface MilestoneSettledPayload {
+  trade_id: bigint;
+  milestone_index: number;
+  delivered_amount: bigint;
+  seller_payout: bigint;
+  fee_amount: bigint;
+  buyer_refund: bigint;
 }
 
 /** Payload of the `DISRES` event. */
@@ -457,6 +510,39 @@ export interface ExtensionPolicyUpdatedPayload {
   schema_version: number;
 }
 
+/** Payload of the `SLRCNF` event. */
+export interface SellerDeliveryConfirmedPayload {
+  trade_id: bigint;
+  seller: string;
+  delivery_hash: string;
+  confirmed_at: bigint;
+  schema_version: number;
+}
+
+/** Payload of the `BYRACC` event. */
+export interface BuyerDeliveryAcceptedPayload {
+  trade_id: bigint;
+  buyer: string;
+  delivery_hash: string;
+  accepted_at: bigint;
+  schema_version: number;
+}
+
+/** Payload of the `DSPRSP` event. */
+export interface DisputeRespondedPayload {
+  trade_id: bigint;
+  respondent: string;
+  response_hash: string;
+  responded_at: bigint;
+  schema_version: number;
+}
+
+/** Payload of the `RSPWIN` event. */
+export interface DisputeResponseWindowSetPayload {
+  window_secs: bigint;
+  schema_version: number;
+}
+
 /** Payload of the `MEDRSN` event. */
 export interface DecisionReasonPayload {
   trade_id: bigint;
@@ -510,6 +596,9 @@ export interface EventPayloadMap {
   [GeneratedEventType.ContractUpgraded]: ContractUpgradedPayload;
   [GeneratedEventType.DeliveryConfirmed]: DeliveryConfirmedPayload;
   [GeneratedEventType.FundsReleased]: FundsReleasedPayload;
+  [GeneratedEventType.MilestonesAllocated]: MilestonesAllocatedPayload;
+  [GeneratedEventType.MilestoneReleased]: MilestoneReleasedPayload;
+  [GeneratedEventType.MilestoneSettled]: MilestoneSettledPayload;
   [GeneratedEventType.DisputeResolved]: DisputeResolvedPayload;
   [GeneratedEventType.EvidenceSubmitted]: EvidenceSubmittedPayload;
   [GeneratedEventType.DisputeInitiated]: DisputeInitiatedPayload;
@@ -537,6 +626,10 @@ export interface EventPayloadMap {
   [GeneratedEventType.MediatorWeightUpdated]: MediatorWeightUpdatedPayload;
   [GeneratedEventType.DeadlineExtensionBudget]: DeadlineExtensionBudgetPayload;
   [GeneratedEventType.ExtensionPolicyUpdated]: ExtensionPolicyUpdatedPayload;
+  [GeneratedEventType.SellerDeliveryConfirmed]: SellerDeliveryConfirmedPayload;
+  [GeneratedEventType.BuyerDeliveryAccepted]: BuyerDeliveryAcceptedPayload;
+  [GeneratedEventType.DisputeResponded]: DisputeRespondedPayload;
+  [GeneratedEventType.DisputeResponseWindowSet]: DisputeResponseWindowSetPayload;
   [GeneratedEventType.DecisionReason]: DecisionReasonPayload;
   [GeneratedEventType.ConflictDeclared]: ConflictDeclaredPayload;
   [GeneratedEventType.DisputePolicyUpdated]: DisputePolicyUpdatedPayload;
@@ -551,6 +644,9 @@ export const EVENT_TO_TRADE_STATUS: Readonly<Partial<Record<GeneratedEventType, 
   [GeneratedEventType.TradeCancelled]: "CANCELLED",
   [GeneratedEventType.DeliveryConfirmed]: "DELIVERED",
   [GeneratedEventType.FundsReleased]: "COMPLETED",
+  [GeneratedEventType.MilestonesAllocated]: "CREATED",
+  [GeneratedEventType.MilestoneReleased]: "DELIVERED",
+  [GeneratedEventType.MilestoneSettled]: "COMPLETED",
   [GeneratedEventType.DisputeResolved]: "COMPLETED",
   [GeneratedEventType.DisputeInitiated]: "DISPUTED",
   [GeneratedEventType.TradeExpired]: "EXPIRED",

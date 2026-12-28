@@ -99,6 +99,10 @@ model User {
   notifications   InAppNotification[]
   notificationPreference NotificationPreference?
   pilotFeedback   PilotFeedback[]
+  pilotConsents   PilotConsent[]
+  pilotHandoversOutgoing PilotHandoverChecklist[] @relation("handoverOutgoing")
+  pilotHandoversIncoming PilotHandoverChecklist[] @relation("handoverIncoming")
+  payoutSurveys   PayoutConfirmationSurvey[]
 
   @@index([walletAddress])
 }
@@ -655,6 +659,9 @@ model PayoutIntent {
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
 
+  // Relations
+  confirmationSurveys PayoutConfirmationSurvey[]
+
   @@index([tradeId, kind])
   @@index([status, updatedAt])
   @@index([txHash])
@@ -825,6 +832,143 @@ model PilotFeedback {
 
   @@index([status, createdAt])
   @@index([submittedBy, createdAt])
+}
+
+/// Lifecycle of a participant's consent acknowledgement for a pilot version.
+/// PENDING   — consent requested, not yet acknowledged.
+/// ACKNOWLEDGED — participant confirmed the consent text for this version.
+/// WITHDRAWN — participant withdrew consent; the workflow must stop for them.
+enum PilotConsentStatus {
+  PENDING
+  ACKNOWLEDGED
+  WITHDRAWN
+}
+
+/// PilotConsent records a participant's acknowledgement of a specific pilot
+/// consent version. Only the wallet address, version and status are stored —
+/// no personal data, signatures or secrets. The unique constraint makes
+/// re-acknowledging the same version idempotent.
+model PilotConsent {
+  id                 Int                @id @default(autoincrement())
+  /// Participant wallet address (always lowercase).
+  walletAddress      String             @db.VarChar(255)
+  /// Coordinator wallet address that recorded/requested the consent (lowercase).
+  coordinatorAddress String             @db.VarChar(255)
+  /// Opaque consent document version identifier (e.g. "pilot-2024-01").
+  consentVersion     String             @db.VarChar(100)
+  status             PilotConsentStatus @default(PENDING)
+  /// Set when the participant acknowledges the consent version.
+  acknowledgedAt     DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  // Relations
+  participant User @relation(fields: [walletAddress], references: [walletAddress], onDelete: Cascade)
+
+  @@unique([walletAddress, consentVersion])
+  @@index([walletAddress, status])
+  @@index([coordinatorAddress])
+  @@index([consentVersion])
+}
+
+/// Lifecycle of a coordinator handover checklist.
+/// IN_PROGRESS — handover started, checklist items still open.
+/// COMPLETED   — all required items confirmed and handover accepted.
+/// CANCELLED   — handover abandoned before completion.
+enum PilotHandoverStatus {
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+/// PilotHandoverChecklist captures the coordinator-to-coordinator handover.
+/// `items` is a JSON array of { key, label, done } entries; only checklist
+/// state is stored, never credentials or participant personal data.
+model PilotHandoverChecklist {
+  id                         Int                 @id @default(autoincrement())
+  /// Outgoing coordinator wallet address (lowercase).
+  coordinatorAddress         String              @db.VarChar(255)
+  /// Incoming coordinator wallet address (lowercase).
+  incomingCoordinatorAddress String              @db.VarChar(255)
+  /// Checklist state: [{ key, label, done }]
+  items                      Json
+  status                     PilotHandoverStatus @default(IN_PROGRESS)
+  /// Set when every required item is confirmed and the handover is accepted.
+  completedAt                DateTime?
+  createdAt                  DateTime            @default(now())
+  updatedAt                  DateTime            @updatedAt
+
+  // Relations
+  outgoingCoordinator User @relation("handoverOutgoing", fields: [coordinatorAddress], references: [walletAddress], onDelete: Cascade)
+  incomingCoordinator User @relation("handoverIncoming", fields: [incomingCoordinatorAddress], references: [walletAddress], onDelete: Cascade)
+
+  @@index([coordinatorAddress, status])
+  @@index([incomingCoordinatorAddress, status])
+  @@index([status, createdAt])
+}
+
+/// PilotEscalationContact records who a participant should contact when a
+/// dispute needs escalation during the pilot. `contactReference` is an opaque
+/// non-secret reference (e.g. a support ticket queue name or role mailbox
+/// alias) — never a phone number, private key or credential.
+model PilotEscalationContact {
+  id               Int       @id @default(autoincrement())
+  /// Trade the escalation applies to, when trade-scoped.
+  tradeId          String?   @db.VarChar(255)
+  /// Cooperative the escalation applies to, when cooperative-scoped.
+  cooperativeId    String?   @db.VarChar(255)
+  /// Role being escalated to (e.g. "mediator", "coordinator", "support").
+  role             String    @db.VarChar(100)
+  /// Opaque, non-secret contact reference (queue name, role alias, URL).
+  contactReference String    @db.VarChar(255)
+  /// Wallet address of the coordinator who recorded the contact (lowercase).
+  recordedBy       String    @db.VarChar(255)
+  /// Set when the participant acknowledges the escalation path.
+  acknowledgedAt   DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([tradeId])
+  @@index([cooperativeId])
+  @@index([recordedBy])
+  @@index([role])
+}
+
+/// Outcome category for a cooperative payout confirmation survey.
+enum PayoutSurveyIssueCategory {
+  NONE
+  AMOUNT_MISMATCH
+  DELAYED
+  MISSING
+  WRONG_RECIPIENT
+  OTHER
+}
+
+/// PayoutConfirmationSurvey records a participant's confirmation that a payout
+/// intent settled as expected. `note` is optional free text and must not
+/// contain secrets or unnecessary personal data.
+model PayoutConfirmationSurvey {
+  id               Int                      @id @default(autoincrement())
+  /// PayoutIntent.id the survey refers to.
+  payoutIntentId   Int
+  /// Wallet address of the respondent (lowercase).
+  respondentAddress String                  @db.VarChar(255)
+  /// Whether the payout matched expectations.
+  confirmed        Boolean
+  issueCategory    PayoutSurveyIssueCategory @default(NONE)
+  note             String?                  @db.Text
+  submittedAt      DateTime                 @default(now())
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
+
+  // Relations
+  payoutIntent PayoutIntent @relation(fields: [payoutIntentId], references: [id], onDelete: Cascade)
+  respondent   User         @relation(fields: [respondentAddress], references: [walletAddress], onDelete: Cascade)
+
+  @@unique([payoutIntentId, respondentAddress])
+  @@index([payoutIntentId])
+  @@index([respondentAddress, submittedAt])
+  @@index([confirmed, issueCategory])
 }
 
 /// ReputationScoreSnapshot records a point-in-time snapshot of a user's trust score.
