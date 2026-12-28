@@ -861,3 +861,10 @@ Changes to these workflows must keep existing behavior intact. Regression checks
 - [Evidence hash verification](docs/guides/evidence-hash-verification.md)
 - [Farmer delivery confirmation walkthrough](docs/guides/farmer-delivery-confirmation.md)
 - [Settlement receipt interpretation](docs/guides/settlement-receipt-interpretation.md)
+
+### Marketplace and dispute guides
+
+- [Produce Catalog Data Dictionary](./docs/produce-catalog-data-dictionary.md) — fields, sensitivity, and on-chain counterparts for templates, trades, and delivery manifests.
+- [Settlement Calculation Worked Examples](./docs/settlement-calculation-worked-examples.md) — fee and loss-sharing math with hand-checked payouts.
+- [Buyer and Farmer Cancellation Policy](./docs/buyer-farmer-cancellation-policy.md) — who may cancel or refund at each trade status, and how.
+- [Mediator Conflict Declaration Procedure](./docs/mediator-conflict-declaration.md) — when and how mediators recuse from a dispute.
