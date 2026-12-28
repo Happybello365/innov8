@@ -886,3 +886,11 @@ Changes to these workflows must keep existing behavior intact. Regression checks
 
 <!-- handsoff-issue-672 -->
 - #672: [Mobile] Biometric unlock preference management
+
+## Handsoff notes
+
+<!-- handsoff-issue-673 -->
+- #673: [Mobile] Sync conflict resolution for milestone edits
+
+<!-- handsoff-issue-674 -->
+- #674: [Mobile] Crop photo compression preview
