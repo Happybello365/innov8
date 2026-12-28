@@ -170,6 +170,88 @@
       "tradeStatus": "COMPLETED"
     },
     {
+      "name": "MilestonesAllocated",
+      "rustStruct": "MilestonesAllocatedEvent",
+      "topics": [
+        "MSALLOC"
+      ],
+      "fields": [
+        {
+          "name": "trade_id",
+          "type": "u64"
+        },
+        {
+          "name": "milestone_count",
+          "type": "u32"
+        },
+        {
+          "name": "total_amount",
+          "type": "i128"
+        }
+      ],
+      "tradeStatus": "CREATED"
+    },
+    {
+      "name": "MilestoneReleased",
+      "rustStruct": "MilestoneReleasedEvent",
+      "topics": [
+        "MSRLS"
+      ],
+      "fields": [
+        {
+          "name": "trade_id",
+          "type": "u64"
+        },
+        {
+          "name": "milestone_index",
+          "type": "u32"
+        },
+        {
+          "name": "seller_amount",
+          "type": "i128"
+        },
+        {
+          "name": "fee_amount",
+          "type": "i128"
+        }
+      ],
+      "tradeStatus": "DELIVERED"
+    },
+    {
+      "name": "MilestoneSettled",
+      "rustStruct": "MilestoneSettledEvent",
+      "topics": [
+        "MSPSTL"
+      ],
+      "fields": [
+        {
+          "name": "trade_id",
+          "type": "u64"
+        },
+        {
+          "name": "milestone_index",
+          "type": "u32"
+        },
+        {
+          "name": "delivered_amount",
+          "type": "i128"
+        },
+        {
+          "name": "seller_payout",
+          "type": "i128"
+        },
+        {
+          "name": "fee_amount",
+          "type": "i128"
+        },
+        {
+          "name": "buyer_refund",
+          "type": "i128"
+        }
+      ],
+      "tradeStatus": "COMPLETED"
+    },
+    {
       "name": "DisputeResolved",
       "rustStruct": "DisputeResolvedEvent",
       "topics": [
