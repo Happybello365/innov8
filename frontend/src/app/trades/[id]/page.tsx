@@ -13,6 +13,7 @@ import { apiConfig } from "@/lib/api";
 import { TxSummaryModal, type TxSummaryItem, type TxOperationDetail } from "@/components/ui/TxSummaryModal";
 import { TradeNotFoundState } from "@/components/trade/TradeNotFoundState";
 import { LossRatioExplanation } from "@/components/trade/LossRatioExplanation";
+import { CancellationEligibilityPanel } from "@/components/trade/CancellationEligibility";
 
 function formatDate(dateString: string) {
   return new Date(dateString).toLocaleString("en-US", {
@@ -295,12 +296,110 @@ export default function TradeDetailPage() {
     void runAction("Deposit Funds", () => api.trades.deposit(token!, tradeId));
   }
 
+  // #638 — delivery confirmation workflow: explicit confirmation step with
+  // validation, authorization feedback and keyboard-accessible controls.
+  const [deliveryConfirmOpen, setDeliveryConfirmOpen] = useState(false);
+  const [deliveryNote, setDeliveryNote] = useState("");
+  const [deliveryNoteError, setDeliveryNoteError] = useState<string | null>(null);
+
+  function openDeliveryConfirm() {
+    setDeliveryNoteError(null);
+    setDeliveryConfirmOpen(true);
+  }
+
+  function closeDeliveryConfirm() {
+    if (actionLoading) return;
+    setDeliveryConfirmOpen(false);
+    setDeliveryNoteError(null);
+  }
+
   function handleConfirmDelivery() {
-    void runAction("Confirm Delivery", () => api.trades.confirmDelivery(token!, tradeId));
+    if (!token || !trade) return;
+    if (role !== "buyer") {
+      setActionError("Only the buyer can confirm delivery for this trade.");
+      return;
+    }
+    if (status !== "FUNDED") {
+      setActionError("Delivery can only be confirmed while the trade is FUNDED.");
+      return;
+    }
+    const trimmed = deliveryNote.trim();
+    if (trimmed.length > 0 && trimmed.length < 10) {
+      setDeliveryNoteError("Delivery note must be at least 10 characters (or left empty).");
+      return;
+    }
+    setDeliveryNoteError(null);
+    setDeliveryConfirmOpen(false);
+    void runAction("Confirm Delivery", () => api.trades.confirmDelivery(token, tradeId));
   }
 
   function handleReleaseFunds() {
     void runAction("Release Funds", () => api.trades.releaseFunds(token!, tradeId));
+  }
+
+  /**
+   * #654 — Settlement failure recovery guidance.
+   * Classifies a settlement failure so the user gets a concrete next step
+   * instead of a dead-end error message.
+   */
+  function getSettlementRecovery(message: string): {
+    title: string;
+    guidance: string;
+    actions: { label: string; run: () => void }[];
+  } {
+    const lower = message.toLowerCase();
+
+    if (lower.includes("wallet") || lower.includes("freighter") || lower.includes("sign")) {
+      return {
+        title: "Wallet signing failed",
+        guidance:
+          "Your wallet did not sign the settlement transaction. Reconnect Freighter, make sure the correct account is selected, then retry the release.",
+        actions: [
+          { label: "Retry settlement", run: handleReleaseFunds },
+          { label: "Reload trade", run: () => void refetch() },
+        ],
+      };
+    }
+
+    if (lower.includes("network") || lower.includes("timeout") || lower.includes("unavailable")) {
+      return {
+        title: "Network error during settlement",
+        guidance:
+          "The settlement request could not reach the network. No funds have moved. Check your connection and retry — the release is idempotent and safe to repeat.",
+        actions: [
+          { label: "Retry settlement", run: handleReleaseFunds },
+          { label: "Reload trade", run: () => void refetch() },
+        ],
+      };
+    }
+
+    if (lower.includes("unauthor") || lower.includes("forbidden") || lower.includes("403")) {
+      return {
+        title: "Not authorized to settle",
+        guidance:
+          "Only the seller of this trade can release escrowed funds. Sign in with the seller wallet, or ask the seller to complete settlement.",
+        actions: [{ label: "Reload trade", run: () => void refetch() }],
+      };
+    }
+
+    if (lower.includes("status") || lower.includes("already") || lower.includes("settled")) {
+      return {
+        title: "Trade is no longer settleable",
+        guidance:
+          "This trade has already been settled, cancelled, or moved to another state. Reload the trade to see its current status before trying again.",
+        actions: [{ label: "Reload trade", run: () => void refetch() }],
+      };
+    }
+
+    return {
+      title: "Settlement failed",
+      guidance:
+        "The release could not be completed and escrow is unchanged. Retry the settlement; if it keeps failing, open a dispute so a mediator can review the trade.",
+      actions: [
+        { label: "Retry settlement", run: handleReleaseFunds },
+        { label: "Reload trade", run: () => void refetch() },
+      ],
+    };
   }
 
   function handleInitiateDispute() {
@@ -418,6 +517,7 @@ export default function TradeDetailPage() {
           <LossRatioExplanation
             buyerLossBps={trade.buyerLossBps}
             sellerLossBps={trade.sellerLossBps}
+            platformFeeBps={100}
             totalAmount={
               trade.amountCngn ? parseFloat(trade.amountCngn) : undefined
             }
@@ -479,8 +579,11 @@ export default function TradeDetailPage() {
 
                 {role === "buyer" && status === "FUNDED" && (
                   <button
-                    onClick={handleConfirmDelivery}
+                    type="button"
+                    onClick={openDeliveryConfirm}
                     disabled={actionLoading}
+                    aria-haspopup="dialog"
+                    aria-expanded={deliveryConfirmOpen}
                     data-testid="action-confirm-delivery"
                     className="rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-text-inverse transition-colors hover:bg-gold-hover disabled:opacity-50 disabled:cursor-not-allowed"
                   >

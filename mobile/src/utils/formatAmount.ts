@@ -26,11 +26,28 @@ export function formatAmount(value: string | number, asset: string): string {
   }).format(number);
 }
 
+// Unit labels are display-only: the API value is never rewritten, only the
+// localized label shown next to the grouped quantity.
+const UNIT_LABELS: Record<string, string> = {
+  kg: 'kg',
+  tonnes: 't',
+  'bags (50kg)': 'bags (50 kg)',
+  'bags (100kg)': 'bags (100 kg)',
+};
+
+export function formatUnit(unit?: string): string {
+  if (!unit) return '';
+  const trimmed = unit.trim();
+  if (!trimmed) return '';
+  return UNIT_LABELS[trimmed.toLowerCase()] ?? trimmed;
+}
+
 export function formatQuantity(value: string | number, unit?: string): string {
   const number = parseAmount(value);
   if (!Number.isFinite(number)) return MISSING;
   const amount = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 7 }).format(number);
-  return unit ? `${amount} ${unit}` : amount;
+  const label = formatUnit(unit);
+  return label ? `${amount} ${label}` : amount;
 }
 
 export function formatDate(value: string, withTime = false): string {

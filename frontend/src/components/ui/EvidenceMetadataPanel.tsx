@@ -16,8 +16,48 @@
  */
 
 import React, { useCallback, useState } from "react";
-import { ExternalLink, FileVideo, Copy, CheckCircle } from "lucide-react";
+import {
+  ExternalLink,
+  FileVideo,
+  Copy,
+  CheckCircle,
+  ShieldCheck,
+  ShieldAlert,
+  ShieldQuestion,
+} from "lucide-react";
 import { BentoCard } from "./BentoCard";
+
+/** Result of comparing the recorded SHA-256 digest against a recomputed one. */
+export type HashVerificationStatus = "idle" | "loading" | "verified" | "mismatch" | "unavailable";
+
+const SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
+
+/**
+ * Normalises a user-supplied SHA-256 digest. Returns null when the value is
+ * not a 64-character hex string so callers can surface a validation error
+ * instead of silently comparing garbage.
+ */
+export function normalizeSha256(value: string): string | null {
+  const trimmed = value.trim().replace(/^0x/i, "");
+  return SHA256_HEX_RE.test(trimmed) ? trimmed.toLowerCase() : null;
+}
+
+/**
+ * Recomputes the SHA-256 digest of a fetched evidence file in the browser.
+ * Uses WebCrypto; resolves to null when the API is unavailable (e.g. insecure
+ * context) so the UI can fall back to the "unavailable" state.
+ */
+export async function computeSha256Hex(data: ArrayBuffer): Promise<string | null> {
+  if (typeof crypto === "undefined" || !crypto.subtle) return null;
+  try {
+    const digest = await crypto.subtle.digest("SHA-256", data);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  } catch {
+    return null;
+  }
+}
 
 export interface EvidenceMetadataPanelProps {
   /** IPFS CID — required; the rest are optional enrichment. */
@@ -40,6 +80,11 @@ export interface EvidenceMetadataPanelProps {
    * Defaults to ipfs.io as a fallback.
    */
   fallbackSrcs?: string[];
+  /**
+   * Optional URL used to fetch the raw evidence bytes for hash verification.
+   * Defaults to the Pinata gateway URL for `cid`.
+   */
+  verificationUrl?: string;
 }
 
 function formatTimestamp(iso: string): string {

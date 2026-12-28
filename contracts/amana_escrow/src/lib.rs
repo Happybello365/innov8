@@ -28,8 +28,8 @@ pub mod admin_payload;
 pub mod generated;
 
 use soroban_sdk::{
-    Address, Bytes, BytesN, Env, String, Symbol, Vec, contract, contractevent, contractimpl,
-    contracttype, symbol_short, token,
+    Address, Bytes, BytesN, Env, Map, String, Symbol, TryFromVal, Val, Vec, contract,
+    contractevent, contractimpl, contracttype, symbol_short, token,
 };
 
 // ---------------------------------------------------------------------------
@@ -124,6 +124,18 @@ pub const DEFAULT_QUORUM_VOTE_WINDOW_SECS: u64 = 7 * 24 * 60 * 60;
 /// Default minimum weight that must have voted for fallback resolution to be
 /// permitted once the window closes.
 pub const DEFAULT_QUORUM_FALLBACK_MIN_WEIGHT: u32 = 2;
+
+/// Upper bound on the configurable dispute response window (#683). While the
+/// window is open mediators cannot rule, so an unbounded value would let an
+/// admin key compromise freeze disputed escrows indefinitely. 30 days.
+pub const DISPUTE_RESPONSE_WINDOW_CEILING_SECS: u64 = 30 * 24 * 60 * 60;
+
+/// Decimals that amounts are converted to before being compared with a
+/// contract-wide limit (#689). The same as USDC and cNGN on Stellar.
+pub const NORMALIZED_DECIMALS: u32 = 7;
+
+/// How long after a dispute is withdrawn it can be reopened (#693).
+pub const DISPUTE_REOPEN_WINDOW_SECS: u64 = 7 * 24 * 60 * 60;
 
 /// Reason recorded when `pause()` is called without one (#275).
 pub const DEFAULT_PAUSE_REASON: &str = "unspecified";
@@ -227,6 +239,43 @@ pub struct FundsReleasedEvent {
     pub trade_id: u64,
     pub seller_amount: i128,
     pub fee_amount: i128,
+}
+
+/// Emitted when a trade's escrowed value is allocated across ordered
+/// milestones (#677). `total_amount` always equals the trade amount.
+#[contractevent(topics = ["MSALLOC"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MilestonesAllocatedEvent {
+    pub trade_id: u64,
+    pub milestone_count: u32,
+    pub total_amount: i128,
+}
+
+/// Emitted when a specific milestone is released in full to the seller (#678).
+#[contractevent(topics = ["MSRLS"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MilestoneReleasedEvent {
+    pub trade_id: u64,
+    pub milestone_index: u32,
+    pub seller_amount: i128,
+    pub fee_amount: i128,
+}
+
+/// Emitted when a milestone is settled against a partial delivery (#679).
+///
+/// `delivered_amount + buyer_refund == milestone amount` and
+/// `seller_payout + fee_amount == delivered_amount`, so the milestone's escrowed
+/// value is conserved: the fee is charged on the delivered value only and the
+/// loss portion is refunded to the buyer.
+#[contractevent(topics = ["MSPSTL"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MilestoneSettledEvent {
+    pub trade_id: u64,
+    pub milestone_index: u32,
+    pub delivered_amount: i128,
+    pub seller_payout: i128,
+    pub fee_amount: i128,
+    pub buyer_refund: i128,
 }
 
 /// Emitted when a mediator resolves a dispute.
@@ -398,6 +447,228 @@ pub struct ManifestSubmittedEvent {
     pub driver_name_hash: String,
     pub driver_id_hash: String,
     pub timestamp: u64,
+}
+
+/// Emitted when the seller signs off that the goods were delivered (#681).
+#[contractevent(topics = ["SLRCNF"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SellerDeliveryConfirmedEvent {
+    pub trade_id: u64,
+    pub seller: Address,
+    pub delivery_hash: String,
+    pub confirmed_at: u64,
+    pub schema_version: u32,
+}
+
+/// Emitted when the buyer signs acceptance of the seller-confirmed delivery
+/// (#680). `DeliveryConfirmedEvent` still fires alongside it, so listeners that
+/// only track the status change need no update.
+#[contractevent(topics = ["BYRACC"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BuyerDeliveryAcceptedEvent {
+    pub trade_id: u64,
+    pub buyer: Address,
+    pub delivery_hash: String,
+    pub accepted_at: u64,
+    pub schema_version: u32,
+}
+
+/// Emitted when the respondent answers a dispute within its window (#683).
+#[contractevent(topics = ["DSPRSP"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DisputeRespondedEvent {
+    pub trade_id: u64,
+    pub respondent: Address,
+    pub response_hash: String,
+    pub responded_at: u64,
+    pub schema_version: u32,
+}
+
+/// Emitted when the admin changes the dispute response window (#683).
+#[contractevent(topics = ["RSPWIN"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DisputeResponseWindowSetEvent {
+    pub window_secs: u64,
+    pub schema_version: u32,
+}
+
+/// Emitted when a mediator commits to the reason for a ruling made alone (#684).
+/// Quorum votes carry theirs on `DisputeVoteCastEvent`.
+#[contractevent(topics = ["MEDRSN"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecisionReasonEvent {
+    pub trade_id: u64,
+    pub mediator: Address,
+    pub seller_gets_bps: u32,
+    pub reason_hash: String,
+    pub decided_at: u64,
+    pub schema_version: u32,
+}
+
+/// Emitted when a mediator declares whether they have a conflict (#685).
+#[contractevent(topics = ["CNFDCL"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConflictDeclaredEvent {
+    pub trade_id: u64,
+    pub mediator: Address,
+    pub has_conflict: bool,
+    pub declared_at: u64,
+    pub schema_version: u32,
+}
+
+/// Emitted when the admin changes what mediators must record (#684, #685).
+#[contractevent(topics = ["DSPPOL"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DisputePolicyUpdatedEvent {
+    pub require_reason: bool,
+    pub require_declaration: bool,
+    pub schema_version: u32,
+}
+
+/// Emitted when a cooperative approves or removes a member wallet (#686).
+#[contractevent(topics = ["COOPMB"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CooperativeMemberEvent {
+    pub cooperative: Address,
+    pub member: Address,
+    pub approved: bool,
+    pub schema_version: u32,
+}
+
+/// Emitted when a trade's buyer or seller is replaced before funding (#687).
+#[contractevent(topics = ["PTCHG"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParticipantReplacedEvent {
+    pub trade_id: u64,
+    pub previous: Address,
+    /// The trade's buyer and seller after the change.
+    pub buyer: Address,
+    pub seller: Address,
+    pub schema_version: u32,
+}
+
+/// Emitted once when a funded trade reaches its final state, with where all the
+/// money went (#688). Published just before the event for the specific action.
+///
+/// `total_amount` is always
+/// `seller_amount + buyer_refund + fee_amount + clawed_back`.
+#[contractevent(topics = ["SETRCP"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SettlementReceiptEvent {
+    pub trade_id: u64,
+    pub outcome: SettlementOutcome,
+    pub token: Address,
+    /// Everything paid to the seller after fees, including earlier milestones.
+    pub seller_amount: i128,
+    pub buyer_refund: i128,
+    pub fee_amount: i128,
+    /// Everything removed by admin clawbacks over the life of the trade.
+    pub clawed_back: i128,
+    pub total_amount: i128,
+    pub settled_at: u64,
+    pub schema_version: u32,
+}
+
+/// Emitted when a party proposes a new split of the unpaid milestones (#691).
+#[contractevent(topics = ["MSPROP"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MilestoneAmendmentProposedEvent {
+    pub trade_id: u64,
+    pub proposer: Address,
+    pub milestones: Vec<i128>,
+    pub schema_version: u32,
+}
+
+/// Emitted when the other party accepts and the new split applies (#691).
+#[contractevent(topics = ["MSAMND"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MilestonesAmendedEvent {
+    pub trade_id: u64,
+    pub accepted_by: Address,
+    pub milestones: Vec<i128>,
+    pub schema_version: u32,
+}
+
+/// Emitted when either party withdraws or declines a proposal (#691).
+#[contractevent(topics = ["MSCNCL"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MilestoneProposalCancelledEvent {
+    pub trade_id: u64,
+    pub cancelled_by: Address,
+    pub schema_version: u32,
+}
+
+/// Emitted each time a guardian pauses the contract (#695). Pausing again while
+/// paused publishes again, because it replaces the recorded reason.
+#[contractevent(topics = ["CTPAUS"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContractPausedEvent {
+    pub guardian: Address,
+    pub reason: soroban_sdk::String,
+    pub paused_at: u64,
+    pub schema_version: u32,
+}
+
+/// Emitted when a guardian ends a contract pause (#695).
+#[contractevent(topics = ["CTUNPS"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContractUnpausedEvent {
+    pub guardian: Address,
+    pub unpaused_at: u64,
+    pub schema_version: u32,
+}
+
+/// Emitted when one asset is paused or unpaused (#695).
+#[contractevent(topics = ["ASTPAU"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AssetPauseChangedEvent {
+    pub asset: Address,
+    pub guardian: Address,
+    pub paused: bool,
+    pub changed_at: u64,
+    pub schema_version: u32,
+}
+
+/// Emitted when a dispute is withdrawn by the party who opened it (#693).
+#[contractevent(topics = ["DSPWDR"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DisputeWithdrawnEvent {
+    pub trade_id: u64,
+    pub withdrawn_by: Address,
+    pub withdrawn_at: u64,
+    pub schema_version: u32,
+}
+
+/// Emitted when a party proposes how to split unpaid milestones (#694).
+#[contractevent(topics = ["RFSPRP"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefundSplitProposedEvent {
+    pub trade_id: u64,
+    pub proposer: Address,
+    pub buyer_refund: i128,
+    pub unpaid_amount: i128,
+    pub schema_version: u32,
+}
+
+/// Emitted when a split is accepted and the trade is closed (#694).
+#[contractevent(topics = ["RFSSTL"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefundSplitSettledEvent {
+    pub trade_id: u64,
+    pub accepted_by: Address,
+    pub buyer_refund: i128,
+    pub seller_amount: i128,
+    pub fee_amount: i128,
+    pub schema_version: u32,
+}
+
+/// Emitted when either party withdraws or declines a split (#694).
+#[contractevent(topics = ["RFSCNL"])]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefundSplitCancelledEvent {
+    pub trade_id: u64,
+    pub cancelled_by: Address,
+    pub schema_version: u32,
 }
 
 /// Emitted when a mediator address is added to the registry by the admin.
@@ -779,6 +1050,22 @@ pub struct DisputeSummary {
     pub quorum_reached: bool,
 }
 
+/// How a funded trade ended (#688).
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SettlementOutcome {
+    /// Released to the seller, in one payment or after the last milestone.
+    Released,
+    /// Split by a mediator or a mediator quorum.
+    DisputeResolved,
+    /// Cancelled after funding, or refunded by the seller.
+    Cancelled,
+    /// Refunded after the deadline passed.
+    Expired,
+    /// Emptied by an admin clawback.
+    ClawedBack,
+}
+
 /// How a quorum dispute was ultimately decided (#195).
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -799,6 +1086,67 @@ pub struct DisputeRecord {
     pub reason_hash: String,
     /// Ledger timestamp when the dispute was raised.
     pub disputed_at: u64,
+}
+
+/// Response deadline for a dispute, fixed when the dispute is raised (#683).
+///
+/// Only written while a response window is configured. Kept separate from
+/// `DisputeRecord` so that record's storage layout is unchanged.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DisputeResponse {
+    /// The party who did not raise the dispute, and so may respond to it.
+    pub respondent: Address,
+    /// Responses are accepted strictly before this ledger timestamp; mediators
+    /// may rule without one from this timestamp onwards.
+    pub deadline: u64,
+    /// IPFS CID or hash of the response. `None` until the respondent answers.
+    pub response_hash: Option<String>,
+    pub responded_at: Option<u64>,
+}
+
+/// The seller's signed delivery confirmation and the buyer's matching signed
+/// acceptance (#680, #681).
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeliverySignoff {
+    /// Hash or CID of the delivery document both parties sign over.
+    pub delivery_hash: String,
+    pub seller_confirmed_at: u64,
+    /// `None` until the buyer accepts the same `delivery_hash`.
+    pub buyer_accepted_at: Option<u64>,
+}
+
+/// What mediators must record before ruling on a dispute (#684, #685).
+///
+/// Both requirements are off until an admin turns them on, so an upgrade alone
+/// does not stop existing clients from resolving disputes.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DisputePolicy {
+    /// A mediator ruling alone must use `resolve_dispute_with_reason`.
+    pub require_reason: bool,
+    /// Mediators must call `declare_conflict` before voting or ruling.
+    pub require_declaration: bool,
+}
+
+/// The committed reason behind a ruling made by one mediator (#684).
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecisionReason {
+    pub mediator: Address,
+    pub seller_gets_bps: u32,
+    /// IPFS CID or hash of the written reason; the text stays off-chain.
+    pub reason_hash: String,
+    pub decided_at: u64,
+}
+
+/// A mediator's signed conflict declaration for one dispute (#685).
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConflictDeclaration {
+    pub has_conflict: bool,
+    pub declared_at: u64,
 }
 
 /// Record of a video proof submitted for a trade.
@@ -955,12 +1303,76 @@ pub enum DataKey {
     StagedReleaseEnabled,
     /// Ordered release tranches for a staged trade (#289).
     TradeTranches(u64),
+    /// Ordered milestone allocations for a trade (#677). Each entry holds the
+    /// escrowed value reserved for that milestone plus its settlement state.
+    TradeMilestones(u64),
     /// Ordered list of every address currently in the mediator registry, kept
     /// in step with `MediatorRegistry(Address)` so `list_mediators()` can
     /// enumerate without replaying events (#274).
     MediatorList,
     /// Reason and timestamp recorded by the most recent `pause()` (#275).
     PauseMetadata,
+    /// Seconds a dispute's respondent has to answer. Absent or zero means no
+    /// response window is enforced (#683).
+    DisputeResponseWindow,
+    /// `DisputeResponse` for a trade disputed while a window was set (#683).
+    DisputeResponse(u64),
+    /// `DeliverySignoff` for a trade (#680, #681).
+    DeliverySignoff(u64),
+}
+
+/// Storage keys added after `DataKey` neared Soroban's limit of 50 variants per
+/// enum. Keys are encoded by variant name, so names must not repeat any in
+/// `DataKey`.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AuxDataKey {
+    /// Admin-configured `DisputePolicy`. Absent means nothing is required.
+    DisputePolicy,
+    /// `DecisionReason` for a trade ruled on by one mediator (#684).
+    DecisionReason(u64),
+    /// `ConflictDeclaration` for a (trade, mediator) pair (#685).
+    ConflictDeclaration(u64, Address),
+    /// Present when a (cooperative, member) pair is approved (#686).
+    CooperativeMember(Address, Address),
+    /// Fees taken so far from a staged trade's milestones (#688).
+    StagedFees(u64),
+    /// Open `MilestoneAmendment` proposal for a trade (#691).
+    MilestoneAmendment(u64),
+}
+
+/// Storage keys added after `DataKey` came close to Soroban's limit of 50 variants.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TradeAuxKey {
+    /// `DisputeWithdrawal` history for a trade (#693).
+    DisputeWithdrawal(u64),
+    /// Open `RefundSplit` proposal for a trade (#694).
+    RefundSplit(u64),
+}
+
+/// What decides whether a withdrawn dispute can be opened again (#693).
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DisputeWithdrawal {
+    /// When a dispute on this trade was last withdrawn.
+    pub withdrawn_at: u64,
+    /// True once a dispute has been opened again after a withdrawal.
+    pub reopened: bool,
+    pub buyer_has_opened: bool,
+    pub seller_has_opened: bool,
+}
+
+/// A proposed split of a trade's unpaid milestones (#694).
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefundSplit {
+    pub proposer: Address,
+    /// Amount returned to the buyer. The seller gets the rest, less the fee.
+    pub buyer_refund: i128,
+    /// Unpaid amount when this was proposed. The proposal lapses if it changes.
+    pub unpaid_amount: i128,
+    pub proposed_at: u64,
 }
 
 #[contracttype]
@@ -968,6 +1380,32 @@ pub enum DataKey {
 pub struct ReleaseTranche {
     pub amount: i128,
     pub released: bool,
+}
+
+/// One milestone of a trade's escrow allocation (#677).
+///
+/// `amount` is the escrowed value reserved for the milestone; allocations must
+/// sum exactly to the trade amount. `delivered_amount` records the delivered
+/// portion once the milestone has been settled (`None` until then).
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MilestoneRecord {
+    pub amount: i128,
+    pub released: bool,
+    pub delivered_amount: Option<i128>,
+}
+
+/// A proposed new split of a funded trade's unpaid milestones (#691).
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MilestoneAmendment {
+    pub proposer: Address,
+    /// Amounts that would replace the unpaid milestones, in release order.
+    pub milestones: Vec<i128>,
+    /// Milestones already paid when this was proposed. The proposal lapses if
+    /// another one is paid.
+    pub released_count: u32,
+    pub proposed_at: u64,
 }
 
 #[contracttype]
@@ -1048,6 +1486,22 @@ impl EscrowContract {
         }
     }
 
+    /// [`Self::bump_persistent_if_present`] for `AuxDataKey` entries.
+    fn bump_aux_if_present(env: &Env, key: &AuxDataKey) {
+        let storage = env.storage().persistent();
+        if storage.has(key) {
+            storage.extend_ttl(key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
+        }
+    }
+
+    /// Same as `bump_persistent_if_present`, for `TradeAuxKey` entries.
+    fn bump_trade_aux_if_present(env: &Env, key: &TradeAuxKey) {
+        let storage = env.storage().persistent();
+        if storage.has(key) {
+            storage.extend_ttl(key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
+        }
+    }
+
     /// Extend every persistent record that belongs to `trade_id`, so no
     /// dispute-relevant record (evidence, manifest, video proof, votes, ...)
     /// expires before the trade itself does. Absent keys are skipped.
@@ -1064,6 +1518,13 @@ impl EscrowContract {
         Self::bump_persistent_if_present(env, &DataKey::ClawbackTotal(trade_id));
         Self::bump_persistent_if_present(env, &DataKey::ExtensionCount(trade_id));
         Self::bump_persistent_if_present(env, &DataKey::OriginalDeadline(trade_id));
+        Self::bump_persistent_if_present(env, &DataKey::DisputeResponse(trade_id));
+        Self::bump_persistent_if_present(env, &DataKey::DeliverySignoff(trade_id));
+        Self::bump_aux_if_present(env, &AuxDataKey::DecisionReason(trade_id));
+        Self::bump_persistent_if_present(env, &DataKey::StagedFees(trade_id));
+        Self::bump_persistent_if_present(env, &DataKey::MilestoneAmendment(trade_id));
+        Self::bump_trade_aux_if_present(env, &TradeAuxKey::DisputeWithdrawal(trade_id));
+        Self::bump_trade_aux_if_present(env, &TradeAuxKey::RefundSplit(trade_id));
 
         let evidence_key = DataKey::EvidenceList(trade_id);
         if let Some(list) = env
@@ -1361,18 +1822,26 @@ impl EscrowContract {
         assert!(
             env.storage()
                 .persistent()
-                .get::<_, bool>(&DataKey::GuardianRegistry(guardian))
+                .get::<_, bool>(&DataKey::GuardianRegistry(guardian.clone()))
                 .unwrap_or(false),
             "caller is not a guardian"
         );
+        let paused_at = env.ledger().timestamp();
         env.storage().instance().set(&DataKey::Paused, &true);
         env.storage().instance().set(
             &DataKey::PauseMetadata,
             &PauseMetadata {
-                reason,
-                paused_at: env.ledger().timestamp(),
+                reason: reason.clone(),
+                paused_at,
             },
         );
+        ContractPausedEvent {
+            guardian,
+            reason,
+            paused_at,
+            schema_version: EVENT_SCHEMA_VERSION,
+        }
+        .publish(&env);
         Self::bump_instance_ttl(&env);
     }
 
@@ -1384,11 +1853,20 @@ impl EscrowContract {
         assert!(
             env.storage()
                 .persistent()
-                .get::<_, bool>(&DataKey::GuardianRegistry(guardian))
+                .get::<_, bool>(&DataKey::GuardianRegistry(guardian.clone()))
                 .unwrap_or(false),
             "caller is not a guardian"
         );
+        let was_paused = Self::is_paused(env.clone());
         env.storage().instance().set(&DataKey::Paused, &false);
+        if was_paused {
+            ContractUnpausedEvent {
+                guardian,
+                unpaused_at: env.ledger().timestamp(),
+                schema_version: EVENT_SCHEMA_VERSION,
+            }
+            .publish(&env);
+        }
         Self::bump_instance_ttl(&env);
     }
 
@@ -1406,13 +1884,11 @@ impl EscrowContract {
         assert!(
             env.storage()
                 .persistent()
-                .get::<_, bool>(&DataKey::GuardianRegistry(guardian))
+                .get::<_, bool>(&DataKey::GuardianRegistry(guardian.clone()))
                 .unwrap_or(false),
             "caller is not a guardian"
         );
-        env.storage()
-            .persistent()
-            .set(&DataKey::AssetPaused(asset), &true);
+        Self::set_asset_paused(&env, guardian, asset, true);
         Self::bump_instance_ttl(&env);
     }
 
@@ -1422,14 +1898,30 @@ impl EscrowContract {
         assert!(
             env.storage()
                 .persistent()
-                .get::<_, bool>(&DataKey::GuardianRegistry(guardian))
+                .get::<_, bool>(&DataKey::GuardianRegistry(guardian.clone()))
                 .unwrap_or(false),
             "caller is not a guardian"
         );
+        Self::set_asset_paused(&env, guardian, asset, false);
+        Self::bump_instance_ttl(&env);
+    }
+
+    /// Store an asset's pause flag, and publish an event if it changed (#695).
+    fn set_asset_paused(env: &Env, guardian: Address, asset: Address, paused: bool) {
+        let was_paused = Self::is_asset_paused(env.clone(), asset.clone());
         env.storage()
             .persistent()
-            .set(&DataKey::AssetPaused(asset), &false);
-        Self::bump_instance_ttl(&env);
+            .set(&DataKey::AssetPaused(asset.clone()), &paused);
+        if was_paused != paused {
+            AssetPauseChangedEvent {
+                asset,
+                guardian,
+                paused,
+                changed_at: env.ledger().timestamp(),
+                schema_version: EVENT_SCHEMA_VERSION,
+            }
+            .publish(env);
+        }
     }
 
     /// Returns true when trading in the given asset is currently paused (#290).
@@ -1501,6 +1993,33 @@ impl EscrowContract {
         env.storage()
             .persistent()
             .get(&DataKey::AssetDecimals(asset))
+    }
+
+    /// Convert an amount of `asset` to `NORMALIZED_DECIMALS` (#689).
+    ///
+    /// Uses the decimals registered by `allow_asset`, or the token contract's own
+    /// value if there are none. Rounds down for assets with more decimals. This
+    /// is for comparisons only; transfers always use the original amount.
+    pub fn normalize_amount(env: Env, asset: Address, amount: i128) -> i128 {
+        assert!(amount >= 0, "amount must not be negative");
+        let decimals = Self::get_asset_decimals(env.clone(), asset.clone())
+            .unwrap_or_else(|| token::Client::new(&env, &asset).decimals());
+        if decimals > NORMALIZED_DECIMALS {
+            // A scale too large for i128 is larger than any amount.
+            10i128
+                .checked_pow(decimals - NORMALIZED_DECIMALS)
+                .map_or(0, |scale| amount / scale)
+        } else {
+            amount.saturating_mul(10i128.pow(NORMALIZED_DECIMALS - decimals))
+        }
+    }
+
+    /// Whether `trade` is large enough to need a mediator quorum. Compares in
+    /// normalized units so the threshold means the same for every asset (#689).
+    fn needs_quorum(env: &Env, trade: &Trade, config: &QuorumConfig) -> bool {
+        config.enabled
+            && Self::normalize_amount(env.clone(), trade.token.clone(), trade.amount)
+                >= config.value_threshold
     }
 
     /// Creates a trade with an explicit allowed asset (#290).
@@ -1604,6 +2123,61 @@ impl EscrowContract {
             .instance()
             .get(&DataKey::SchemaVersion)
             .unwrap_or(CURRENT_SCHEMA_VERSION)
+    }
+
+    /// Migrate one trade stored in the pre-envelope layout (a bare `TradeV0`
+    /// struct) into the versioned [`TradeData`] envelope. Admin only.
+    ///
+    /// Returns `true` if the record was rewritten and `false` if it was already
+    /// enveloped, so repeated submissions are harmless. Every field is copied
+    /// verbatim: no funds move and status, amount, token, and timestamps are
+    /// unchanged. Callable while paused so an upgrade can migrate trades before
+    /// trading resumes.
+    ///
+    /// Reverts, leaving storage untouched, if the trade does not exist, the
+    /// record is not a `TradeV0`, or its contents violate trade invariants.
+    pub fn migrate_trade(env: Env, trade_id: u64) -> bool {
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .expect("Not initialized");
+        admin.require_auth();
+
+        let key = DataKey::Trade(trade_id);
+        let raw: Val = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .expect("Trade not found");
+
+        // Soroban encodes structs as maps and enum variants as vectors, so the
+        // host type alone distinguishes the two layouts.
+        if Map::<Symbol, Val>::try_from_val(&env, &raw).is_err() {
+            // Trap on anything that is neither layout rather than report it as
+            // already migrated.
+            Self::load_trade(&env, &key);
+            return false;
+        }
+
+        let trade = TradeV0::try_from_val(&env, &raw).expect("Unrecognized trade layout");
+        assert!(trade.trade_id == trade_id, "Trade record id mismatch");
+        assert!(trade.amount > 0, "amount must be greater than zero");
+        assert!(
+            trade.buyer_loss_bps.checked_add(trade.seller_loss_bps) == Some(BPS_DIVISOR_U32),
+            "Trade record has invalid loss ratios"
+        );
+
+        Self::save_trade(&env, &key, &trade);
+        Self::record_trade_event(
+            &env,
+            trade_id,
+            "migrated",
+            admin,
+            "trade storage migrated to TradeData::V0",
+        );
+        Self::bump_instance_ttl(&env);
+        true
     }
 
     /// Update the platform fee rate. Admin only.
@@ -1816,6 +2390,9 @@ impl EscrowContract {
                     &DataKey::ClawbackTotal(clawback_op.trade_id),
                     &(clawback_total + clawback_op.clawback_amount),
                 );
+            if trade.amount == 0 {
+                Self::publish_receipt(&env, &trade, SettlementOutcome::ClawedBack, 0, 0, 0);
+            }
 
             queued_op.executed = true;
             env.storage().persistent().set(&key, &queued_op);
@@ -1984,6 +2561,9 @@ impl EscrowContract {
 
         Self::save_trade(&env, &key, &trade);
 
+        if remaining_amount == 0 {
+            Self::publish_receipt(&env, &trade, SettlementOutcome::ClawedBack, 0, 0, 0);
+        }
         ClawbackExecutedEvent {
             trade_id,
             clawback_amount,
@@ -2083,6 +2663,21 @@ impl EscrowContract {
             for t in tranches.iter() {
                 if t.released {
                     claimed = claimed.saturating_add(t.amount);
+                }
+            }
+            let clawed_back = Self::get_clawback_total(env, trade_id);
+            return claimed.saturating_sub(clawed_back);
+        }
+
+        if let Some(milestones) = env
+            .storage()
+            .persistent()
+            .get::<_, Vec<MilestoneRecord>>(&DataKey::TradeMilestones(trade_id))
+        {
+            let mut claimed: i128 = 0;
+            for m in milestones.iter() {
+                if m.released {
+                    claimed = claimed.saturating_add(m.amount);
                 }
             }
             let clawed_back = Self::get_clawback_total(env, trade_id);
@@ -2287,6 +2882,60 @@ impl EscrowContract {
         updater(&mut sequence, env.ledger().timestamp());
         env.storage().persistent().set(&key, &sequence);
         Self::bump_trade_ttl(env, trade.trade_id);
+    }
+
+    /// Total paid out of a trade's milestones so far, and the fees within it (#688).
+    ///
+    /// Fees were not recorded before #688. For a trade with milestones paid
+    /// before then, they are estimated at the current rate.
+    fn staged_totals(env: &Env, trade_id: u64) -> (i128, i128) {
+        let Some(tranches) = Self::get_trade_tranches(env.clone(), trade_id) else {
+            return (0, 0);
+        };
+        let fee_bps: u32 = env.storage().instance().get(&DataKey::FeeBps).unwrap_or(0);
+        let mut paid: i128 = 0;
+        let mut estimated_fees: i128 = 0;
+        for tranche in tranches.iter().filter(|t| t.released) {
+            paid += tranche.amount;
+            estimated_fees += checked_fee_amount(tranche.amount, fee_bps);
+        }
+        let fees = env
+            .storage()
+            .persistent()
+            .get(&DataKey::StagedFees(trade_id))
+            .unwrap_or(estimated_fees);
+        (paid, fees)
+    }
+
+    /// Publish the settlement receipt for a trade that has just ended (#688).
+    ///
+    /// The amounts are those moved by the final action. Earlier milestone
+    /// payments and clawbacks are added from storage.
+    fn publish_receipt(
+        env: &Env,
+        trade: &Trade,
+        outcome: SettlementOutcome,
+        seller_amount: i128,
+        buyer_refund: i128,
+        fee_amount: i128,
+    ) {
+        let (staged_paid, staged_fees) = Self::staged_totals(env, trade.trade_id);
+        let seller_amount = seller_amount + staged_paid - staged_fees;
+        let fee_amount = fee_amount + staged_fees;
+        let clawed_back = Self::get_clawback_total(env.clone(), trade.trade_id);
+        SettlementReceiptEvent {
+            trade_id: trade.trade_id,
+            outcome,
+            token: trade.token.clone(),
+            seller_amount,
+            buyer_refund,
+            fee_amount,
+            clawed_back,
+            total_amount: seller_amount + buyer_refund + fee_amount + clawed_back,
+            settled_at: env.ledger().timestamp(),
+            schema_version: EVENT_SCHEMA_VERSION,
+        }
+        .publish(env);
     }
 
     /// Load a trade from persistent storage, unpacking the versioned `TradeData` envelope.
@@ -2509,6 +3158,304 @@ impl EscrowContract {
             &release_tranches,
         );
         Self::bump_trade_ttl(&env, trade_id);
+    }
+
+
+    /// Replace the buyer or seller of a trade that has not been funded (#687).
+    ///
+    /// The buyer, the seller and the replacement must all sign: the change
+    /// alters who each side is trading with. Once any funds are held for the
+    /// trade its participants are frozen, because settlement pays the
+    /// addresses stored on it.
+    pub fn replace_participant(
+        env: Env,
+        trade_id: u64,
+        current: Address,
+        replacement: Address,
+    ) {
+        Self::assert_not_paused(&env);
+        let key = DataKey::Trade(trade_id);
+        let mut trade: Trade = Self::load_trade(&env, &key);
+        trade.buyer.require_auth();
+        trade.seller.require_auth();
+
+        assert!(
+            matches!(trade.status, TradeStatus::Created),
+            "Participants are frozen once the trade is funded"
+        );
+        // A pending path payment already holds the buyer's source tokens.
+        assert!(
+            !env.storage()
+                .persistent()
+                .has(&DataKey::PathPaymentIntent(trade_id)),
+            "Participants are frozen while a path payment is pending"
+        );
+        assert!(
+            current == trade.buyer || current == trade.seller,
+            "current is not a participant in this trade"
+        );
+        assert!(
+            replacement != trade.buyer && replacement != trade.seller,
+            "replacement is already a participant in this trade"
+        );
+        replacement.require_auth();
+
+        if current == trade.buyer {
+            trade.buyer = replacement.clone();
+        } else {
+            trade.seller = replacement.clone();
+        }
+        trade.updated_at = env.ledger().timestamp();
+        Self::save_trade(&env, &key, &trade);
+        Self::record_trade_event(
+            &env,
+            trade_id,
+            "participant_replaced",
+            replacement,
+            "participant replaced before funding",
+        );
+        ParticipantReplacedEvent {
+            trade_id,
+            previous: current,
+            buyer: trade.buyer,
+            seller: trade.seller,
+            schema_version: EVENT_SCHEMA_VERSION,
+        }
+        .publish(&env);
+    }
+
+    /// Approve or remove a wallet that may submit records for `cooperative` (#686).
+    ///
+    /// Only the cooperative's own wallet can change its members. An approved
+    /// member may submit the delivery manifest and dispute evidence on trades
+    /// where the cooperative is a party, and nothing else: funding, delivery
+    /// confirmation, release, refund, cancellation and disputes still need the
+    /// cooperative's signature.
+    pub fn set_cooperative_member(
+        env: Env,
+        cooperative: Address,
+        member: Address,
+        approved: bool,
+    ) {
+        cooperative.require_auth();
+        assert!(
+            member != cooperative,
+            "A cooperative cannot be its own member"
+        );
+
+        let key = AuxDataKey::CooperativeMember(cooperative.clone(), member.clone());
+        if approved {
+            env.storage().persistent().set(&key, &true);
+            Self::bump_aux_if_present(&env, &key);
+        } else {
+            env.storage().persistent().remove(&key);
+        }
+        CooperativeMemberEvent {
+            cooperative,
+            member,
+            approved,
+            schema_version: EVENT_SCHEMA_VERSION,
+        }
+        .publish(&env);
+    }
+
+    /// Whether `member` may submit records for `cooperative` (#686).
+    pub fn is_cooperative_member(env: Env, cooperative: Address, member: Address) -> bool {
+        env.storage()
+            .persistent()
+            .has(&AuxDataKey::CooperativeMember(cooperative, member))
+    }
+
+    /// The trade party `caller` is an approved member of, if any (#686).
+    /// A wallet approved by both sides cannot act for either.
+    fn party_represented_by(env: &Env, trade: &Trade, caller: &Address) -> Option<Address> {
+        let for_buyer =
+            Self::is_cooperative_member(env.clone(), trade.buyer.clone(), caller.clone());
+        let for_seller =
+            Self::is_cooperative_member(env.clone(), trade.seller.clone(), caller.clone());
+        assert!(
+            !(for_buyer && for_seller),
+            "Caller is a member of both trade parties"
+        );
+        if for_buyer {
+            Some(trade.buyer.clone())
+        } else if for_seller {
+            Some(trade.seller.clone())
+        } else {
+            None
+        }
+    }
+
+    /// Validate a new split of the unpaid milestones of a funded trade (#691).
+    /// Returns the current milestones and how many of them are already paid.
+    fn check_milestone_split(
+        env: &Env,
+        trade: &Trade,
+        milestones: &Vec<i128>,
+    ) -> (Vec<ReleaseTranche>, u32) {
+        assert!(
+            Self::is_staged_release_enabled(env.clone()),
+            "staged release feature is disabled"
+        );
+        assert!(
+            matches!(trade.status, TradeStatus::Funded | TradeStatus::Delivered),
+            "Milestones can only be amended while the trade is Funded or Delivered"
+        );
+        let current = Self::get_trade_tranches(env.clone(), trade.trade_id)
+            .expect("Trade has no milestones");
+
+        let mut released_count: u32 = 0;
+        let mut unpaid: i128 = trade.amount;
+        for tranche in current.iter().filter(|t| t.released) {
+            released_count += 1;
+            unpaid -= tranche.amount;
+        }
+
+        let mut sum: i128 = 0;
+        for amount in milestones.iter() {
+            assert!(amount > 0, "milestone amount must be positive");
+            sum = sum.checked_add(amount).expect("milestone sum overflow");
+        }
+        assert!(
+            !milestones.is_empty() && sum == unpaid,
+            "milestones must sum exactly to the unpaid amount"
+        );
+        (current, released_count)
+    }
+
+    /// Propose a new split of a funded trade's unpaid milestones (#691).
+    ///
+    /// Nothing changes until the other party calls
+    /// [`EscrowContract::accept_milestone_amendment`]. A new proposal from either
+    /// party replaces the open one. Before funding, use
+    /// [`EscrowContract::set_trade_tranches`] instead.
+    pub fn propose_milestone_amendment(
+        env: Env,
+        trade_id: u64,
+        proposer: Address,
+        milestones: Vec<i128>,
+    ) {
+        Self::assert_not_paused(&env);
+        proposer.require_auth();
+        let trade: Trade = Self::load_trade(&env, &DataKey::Trade(trade_id));
+        assert!(
+            proposer == trade.buyer || proposer == trade.seller,
+            "Only the buyer or seller can amend milestones"
+        );
+        let (_, released_count) = Self::check_milestone_split(&env, &trade, &milestones);
+
+        env.storage().persistent().set(
+            &DataKey::MilestoneAmendment(trade_id),
+            &MilestoneAmendment {
+                proposer: proposer.clone(),
+                milestones: milestones.clone(),
+                released_count,
+                proposed_at: env.ledger().timestamp(),
+            },
+        );
+        Self::bump_trade_ttl(&env, trade_id);
+        MilestoneAmendmentProposedEvent {
+            trade_id,
+            proposer,
+            milestones,
+            schema_version: EVENT_SCHEMA_VERSION,
+        }
+        .publish(&env);
+    }
+
+    /// Accept the other party's proposal, replacing the unpaid milestones (#691).
+    ///
+    /// `milestones` must repeat the proposed amounts, so a proposal replaced at
+    /// the last moment cannot be accepted by mistake.
+    pub fn accept_milestone_amendment(
+        env: Env,
+        trade_id: u64,
+        caller: Address,
+        milestones: Vec<i128>,
+    ) {
+        Self::assert_not_paused(&env);
+        caller.require_auth();
+        let trade: Trade = Self::load_trade(&env, &DataKey::Trade(trade_id));
+        assert!(
+            caller == trade.buyer || caller == trade.seller,
+            "Only the buyer or seller can amend milestones"
+        );
+        let proposal = Self::get_milestone_amendment(env.clone(), trade_id)
+            .expect("No milestone amendment proposed");
+        assert!(
+            caller != proposal.proposer,
+            "The proposer cannot accept their own amendment"
+        );
+        assert!(
+            milestones == proposal.milestones,
+            "milestones do not match the proposal"
+        );
+        let (current, released_count) = Self::check_milestone_split(&env, &trade, &milestones);
+        assert!(
+            released_count == proposal.released_count,
+            "A milestone was paid after this amendment was proposed"
+        );
+
+        let mut updated: Vec<ReleaseTranche> = Vec::new(&env);
+        for tranche in current.iter().filter(|t| t.released) {
+            updated.push_back(tranche);
+        }
+        for amount in milestones.iter() {
+            updated.push_back(ReleaseTranche {
+                amount,
+                released: false,
+            });
+        }
+        env.storage()
+            .persistent()
+            .set(&DataKey::TradeTranches(trade_id), &updated);
+        env.storage()
+            .persistent()
+            .remove(&DataKey::MilestoneAmendment(trade_id));
+        Self::bump_trade_ttl(&env, trade_id);
+        Self::record_trade_event(
+            &env,
+            trade_id,
+            "milestones_amended",
+            caller.clone(),
+            "unpaid milestones changed by both parties",
+        );
+        MilestonesAmendedEvent {
+            trade_id,
+            accepted_by: caller,
+            milestones,
+            schema_version: EVENT_SCHEMA_VERSION,
+        }
+        .publish(&env);
+    }
+
+    /// Withdraw or decline the open milestone proposal. Either party (#691).
+    pub fn cancel_milestone_amendment(env: Env, trade_id: u64, caller: Address) {
+        caller.require_auth();
+        let trade: Trade = Self::load_trade(&env, &DataKey::Trade(trade_id));
+        assert!(
+            caller == trade.buyer || caller == trade.seller,
+            "Only the buyer or seller can amend milestones"
+        );
+        let key = DataKey::MilestoneAmendment(trade_id);
+        assert!(
+            env.storage().persistent().has(&key),
+            "No milestone amendment proposed"
+        );
+        env.storage().persistent().remove(&key);
+        MilestoneProposalCancelledEvent {
+            trade_id,
+            cancelled_by: caller,
+            schema_version: EVENT_SCHEMA_VERSION,
+        }
+        .publish(&env);
+    }
+
+    /// The open milestone proposal for a trade, if any (#691).
+    pub fn get_milestone_amendment(env: Env, trade_id: u64) -> Option<MilestoneAmendment> {
+        env.storage()
+            .persistent()
+            .get(&DataKey::MilestoneAmendment(trade_id))
     }
 
     pub fn deposit(env: Env, trade_id: u64) {
@@ -2861,6 +3808,10 @@ impl EscrowContract {
     /// If the trade is in `Funded` status:
     /// - If called by the `admin`, it acts as an immediate unilateral clawback/refund of escrowed funds to the buyer.
     /// - If called by buyer or seller, both parties must submit cancellation requests before funds are returned to the buyer.
+    ///   A repeated request by the same party does not count as the other party's.
+    ///
+    /// A path payment still pending on a `Created` trade is returned to the
+    /// buyer in the source token (#682). See `docs/trade-cancellation-refunds.md`.
     ///
     /// # Cost Drivers for Admin Clawback (Funded status)
     /// - Storage read for `Trade` record and `Admin` address instance storage.
@@ -2887,9 +3838,10 @@ impl EscrowContract {
                 caller == trade.buyer || caller == trade.seller || caller == admin,
                 "Unauthorized caller"
             );
+            Self::refund_pending_path_payment(&env, trade_id);
             Self::execute_cancellation(&env, &mut trade, 0, caller);
         } else if matches!(trade.status, TradeStatus::Funded) {
-            let amount = trade.amount;
+            let amount = Self::refundable_amount(&env, &trade);
             if caller == admin {
                 Self::execute_cancellation(&env, &mut trade, amount, admin);
             } else {
@@ -2957,6 +3909,7 @@ impl EscrowContract {
             matches!(trade.status, TradeStatus::Created),
             "Trade must be in Created status"
         );
+        Self::refund_pending_path_payment(&env, trade_id);
 
         trade.status = TradeStatus::Cancelled;
         trade.updated_at = env.ledger().timestamp();
@@ -2976,12 +3929,15 @@ impl EscrowContract {
     /// Unilaterally refund a funded or delivered trade.
     ///
     /// Only the seller may call this. It transitions the trade to `Cancelled`
-    /// and returns the full escrowed amount to the buyer. This is useful when
+    /// and returns the funds still in escrow to the buyer: the full amount, less
+    /// any staged-release tranches already paid out (#682). This is useful when
     /// the seller cannot fulfill the order or chooses to return funds after
     /// a delivery issue without requiring a formal dispute.
     pub fn refund(env: Env, trade_id: u64) {
         let key = DataKey::Trade(trade_id);
         let mut trade: Trade = Self::load_trade(&env, &key);
+
+        Self::assert_no_milestone_payouts(&env, trade_id);
 
         trade.seller.require_auth();
 
@@ -2990,7 +3946,7 @@ impl EscrowContract {
             "Trade must be Funded or Delivered to be refunded by seller"
         );
 
-        let amount = trade.amount;
+        let amount = Self::refundable_amount(&env, &trade);
         let seller = trade.seller.clone();
         Self::execute_cancellation(&env, &mut trade, amount, seller);
     }
@@ -3011,11 +3967,7 @@ impl EscrowContract {
         caller.require_auth();
 
         let key = DataKey::Trade(trade_id);
-        let mut trade: Trade = env
-            .storage()
-            .persistent()
-            .get(&key)
-            .expect("Trade not found");
+        let mut trade: Trade = Self::load_trade(&env, &key);
 
         assert!(
             caller == trade.buyer || caller == trade.seller,
@@ -3027,6 +3979,8 @@ impl EscrowContract {
         );
 
         let deadline = trade.expires_at.expect("Trade has no expiry deadline");
+
+        Self::assert_no_milestone_payouts(&env, trade_id);
 
         let now = env.ledger().timestamp();
         assert!(now >= deadline, "Trade has not yet expired");
@@ -3043,13 +3997,21 @@ impl EscrowContract {
 
         trade.status = TradeStatus::Cancelled;
         trade.updated_at = now;
-        env.storage().persistent().set(&key, &trade);
+        Self::save_trade(&env, &key, &trade);
 
         Self::update_release_sequence(&env, &trade, |sequence, at| {
             sequence.expired_at = Some(at);
             sequence.cancelled_at = Some(at);
         });
 
+        Self::publish_receipt(
+            &env,
+            &trade,
+            SettlementOutcome::Expired,
+            0,
+            refund_amount,
+            0,
+        );
         TradeExpiredEvent {
             trade_id,
             refund_amount,
@@ -3265,6 +4227,61 @@ impl EscrowContract {
             .get(&DataKey::OriginalDeadline(trade_id))
     }
 
+    /// Funds a cancellation may still return to the buyer (#682).
+    ///
+    /// Released tranches have already left escrow. Refunding `trade.amount`
+    /// regardless would pay the difference out of other trades' funds.
+    fn refundable_amount(env: &Env, trade: &Trade) -> i128 {
+        let mut released: i128 = 0;
+        if let Some(tranches) = env
+            .storage()
+            .persistent()
+            .get::<_, Vec<ReleaseTranche>>(&DataKey::TradeTranches(trade.trade_id))
+        {
+            for tranche in tranches.iter().filter(|t| t.released) {
+                released = released
+                    .checked_add(tranche.amount)
+                    .expect("released tranche sum overflow");
+            }
+        }
+        // An admin clawback lowers `trade.amount` without resizing tranches, so
+        // the released total may exceed it; nothing is left to refund then.
+        trade.amount.saturating_sub(released).max(0)
+    }
+
+    /// Return the source tokens held for a path payment that was never
+    /// finalized (#682). `finalize_path_payment` needs a `Created` trade, so
+    /// after a cancellation nothing else could ever release them.
+    fn refund_pending_path_payment(env: &Env, trade_id: u64) {
+        let intent_key = DataKey::PathPaymentIntent(trade_id);
+        let Some(intent) = env
+            .storage()
+            .persistent()
+            .get::<_, PathPaymentIntent>(&intent_key)
+        else {
+            return;
+        };
+        let source_token: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::SourceToken)
+            .expect("SourceToken not configured");
+
+        env.storage().persistent().remove(&intent_key);
+        token::Client::new(env, &source_token).transfer(
+            &env.current_contract_address(),
+            &intent.buyer,
+            &intent.source_amount,
+        );
+        Self::record_trade_event(
+            env,
+            trade_id,
+            "path_payment_refunded",
+            intent.buyer,
+            "pending path payment returned to buyer",
+        );
+    }
+
     fn execute_cancellation(env: &Env, trade: &mut Trade, refund_amount: i128, caller: Address) {
         if refund_amount > 0 {
             let token_client = token::Client::new(env, &trade.token);
@@ -3289,6 +4306,16 @@ impl EscrowContract {
             caller.clone(),
             "trade cancelled",
         );
+        if refund_amount > 0 {
+            Self::publish_receipt(
+                env,
+                trade,
+                SettlementOutcome::Cancelled,
+                0,
+                refund_amount,
+                0,
+            );
+        }
         TradeCancelledEvent {
             trade_id: trade.trade_id,
             refund_amount,
@@ -3298,10 +4325,151 @@ impl EscrowContract {
         .publish(env);
     }
 
+    /// Confirm delivery on the buyer's signature alone.
+    ///
+    /// Not available once the seller has signed a delivery confirmation: the
+    /// buyer must then sign over the same document with `accept_delivery`.
     pub fn confirm_delivery(env: Env, trade_id: u64) {
         let key = DataKey::Trade(trade_id);
-        let mut trade: Trade = Self::load_trade(&env, &key);
+        let trade: Trade = Self::load_trade(&env, &key);
         trade.buyer.require_auth();
+        Self::mark_trade_delivered(&env, trade);
+    }
+
+    /// Confirm delivery and pay the seller in one step (#692).
+    ///
+    /// Only the buyer may call this, on a `Funded` trade. It has the same effect as
+    /// `confirm_delivery` followed by `release_funds`, and either both happen or
+    /// neither does. If the trade has milestones, only the first one is paid; use
+    /// `release_tranche` for the rest.
+    pub fn accept_and_release(env: Env, trade_id: u64) {
+        Self::assert_not_paused(&env);
+        let trade: Trade = Self::load_trade(&env, &DataKey::Trade(trade_id));
+        let buyer = trade.buyer.clone();
+        buyer.require_auth();
+        let trade = Self::mark_trade_delivered(&env, trade);
+        Self::pay_release(env, trade, buyer);
+    }
+
+    /// Move a `Funded` trade to `Delivered`. The caller must have checked that the
+    /// buyer authorized this.
+    fn mark_trade_delivered(env: &Env, mut trade: Trade) -> Trade {
+        let trade_id = trade.trade_id;
+        assert!(
+            !env.storage()
+                .persistent()
+                .has(&DataKey::DeliverySignoff(trade_id)),
+            "Seller has confirmed delivery; use accept_delivery"
+        );
+        Self::mark_delivered(&env, trade);
+    }
+
+    /// Record the seller's signed confirmation that the goods were delivered (#681).
+    ///
+    /// The signature required is that of the seller stored on the trade, and it
+    /// covers both `trade_id` and `delivery_hash`, so it cannot be replayed for
+    /// another trade or another document. One confirmation is allowed per
+    /// trade, while it is `Funded`. No status changes and no funds move: the
+    /// buyer still has to accept.
+    pub fn confirm_seller_delivery(env: Env, trade_id: u64, delivery_hash: String) {
+        Self::assert_not_paused(&env);
+        let trade: Trade = Self::load_trade(&env, &DataKey::Trade(trade_id));
+        trade.seller.require_auth();
+
+        assert!(!delivery_hash.is_empty(), "delivery_hash must not be empty");
+        assert!(
+            delivery_hash.len() <= MAX_HASH_LEN,
+            "delivery_hash exceeds max length"
+        );
+        assert!(
+            matches!(trade.status, TradeStatus::Funded),
+            "Trade must be funded"
+        );
+        let signoff_key = DataKey::DeliverySignoff(trade_id);
+        assert!(
+            !env.storage().persistent().has(&signoff_key),
+            "Seller has already confirmed delivery"
+        );
+
+        let now = env.ledger().timestamp();
+        env.storage().persistent().set(
+            &signoff_key,
+            &DeliverySignoff {
+                delivery_hash: delivery_hash.clone(),
+                seller_confirmed_at: now,
+                buyer_accepted_at: None,
+            },
+        );
+        Self::record_trade_event(
+            &env,
+            trade_id,
+            "seller_confirmed_delivery",
+            trade.seller.clone(),
+            "seller confirmed delivery",
+        );
+        SellerDeliveryConfirmedEvent {
+            trade_id,
+            seller: trade.seller,
+            delivery_hash,
+            confirmed_at: now,
+            schema_version: EVENT_SCHEMA_VERSION,
+        }
+        .publish(&env);
+    }
+
+    /// Accept the delivery the seller confirmed, moving the trade to `Delivered` (#680).
+    ///
+    /// The signature required is that of the buyer stored on the trade, and it
+    /// covers `delivery_hash`, which must equal the hash the seller signed.
+    /// A buyer can therefore never be recorded as accepting a different
+    /// document from the one the seller confirmed.
+    pub fn accept_delivery(env: Env, trade_id: u64, delivery_hash: String) {
+        Self::assert_not_paused(&env);
+        let trade: Trade = Self::load_trade(&env, &DataKey::Trade(trade_id));
+        trade.buyer.require_auth();
+        assert!(
+            matches!(trade.status, TradeStatus::Funded),
+            "Trade must be funded"
+        );
+
+        let signoff_key = DataKey::DeliverySignoff(trade_id);
+        let mut signoff: DeliverySignoff = env
+            .storage()
+            .persistent()
+            .get(&signoff_key)
+            .expect("Seller has not confirmed delivery");
+        assert!(
+            signoff.delivery_hash == delivery_hash,
+            "delivery_hash does not match the seller's confirmation"
+        );
+
+        let now = env.ledger().timestamp();
+        signoff.buyer_accepted_at = Some(now);
+        env.storage().persistent().set(&signoff_key, &signoff);
+
+        let buyer = trade.buyer.clone();
+        Self::mark_delivered(&env, trade);
+        BuyerDeliveryAcceptedEvent {
+            trade_id,
+            buyer,
+            delivery_hash,
+            accepted_at: now,
+            schema_version: EVENT_SCHEMA_VERSION,
+        }
+        .publish(&env);
+    }
+
+    /// The seller's confirmation and buyer's acceptance for a trade, if any.
+    pub fn get_delivery_signoff(env: Env, trade_id: u64) -> Option<DeliverySignoff> {
+        env.storage()
+            .persistent()
+            .get(&DataKey::DeliverySignoff(trade_id))
+    }
+
+    /// Move a funded trade to `Delivered`. Callers must already have required
+    /// the buyer's authorization.
+    fn mark_delivered(env: &Env, mut trade: Trade) {
+        let trade_id = trade.trade_id;
         assert!(
             matches!(trade.status, TradeStatus::Funded),
             "Trade must be funded"
@@ -3310,12 +4478,12 @@ impl EscrowContract {
         trade.status = TradeStatus::Delivered;
         trade.delivered_at = Some(now);
         trade.updated_at = now;
-        Self::save_trade(&env, &key, &trade);
-        Self::update_release_sequence(&env, &trade, |sequence, at| {
+        Self::save_trade(env, &DataKey::Trade(trade_id), &trade);
+        Self::update_release_sequence(env, &trade, |sequence, at| {
             sequence.delivered_at = Some(at);
         });
         Self::record_trade_event(
-            &env,
+            env,
             trade_id,
             "delivered",
             trade.buyer.clone(),
@@ -3325,13 +4493,12 @@ impl EscrowContract {
             trade_id,
             delivered_at: now,
         }
-        .publish(&env);
+        .publish(env);
     }
 
     pub fn release_funds(env: Env, trade_id: u64, caller: Address) {
         Self::assert_not_paused(&env);
-        let key = DataKey::Trade(trade_id);
-        let mut trade: Trade = Self::load_trade(&env, &key);
+        let trade: Trade = Self::load_trade(&env, &DataKey::Trade(trade_id));
         assert!(
             matches!(trade.status, TradeStatus::Delivered),
             "Trade must be delivered"
@@ -3348,8 +4515,49 @@ impl EscrowContract {
             caller == trade.buyer || caller == admin,
             "Unauthorized caller"
         );
+        Self::pay_release(env, trade, caller);
+    }
 
+    /// Pay the seller for a `Delivered` trade: the whole amount, or the next
+    /// milestone. The caller must have checked that `caller` authorized this.
+    fn pay_release(env: Env, mut trade: Trade, caller: Address) {
+        let trade_id = trade.trade_id;
+        let key = DataKey::Trade(trade_id);
         let fee_bps: u32 = env.storage().instance().get(&DataKey::FeeBps).unwrap_or(0);
+
+        let milestones_opt: Option<Vec<MilestoneRecord>> = env
+            .storage()
+            .persistent()
+            .get(&DataKey::TradeMilestones(trade_id));
+
+        if let Some(milestones) = milestones_opt {
+            // Milestone path (#677): release the next unsettled milestone in
+            // full, reusing the milestone settlement core (#678, #679).
+            let mut next_index: Option<u32> = None;
+            for i in 0..milestones.len() {
+                if !milestones.get(i).unwrap().released {
+                    next_index = Some(i);
+                    break;
+                }
+            }
+            let idx = next_index.expect("All milestones have already been released");
+            let milestone_amount = milestones.get(idx).unwrap().amount;
+            let fee_amount = checked_fee_amount(milestone_amount, fee_bps);
+            Self::settle_milestone(
+                env.clone(),
+                trade_id,
+                idx,
+                milestone_amount,
+                caller.clone(),
+            );
+            FundsReleasedEvent {
+                trade_id,
+                seller_amount: milestone_amount - fee_amount,
+                fee_amount,
+            }
+            .publish(&env);
+            return;
+        }
 
         let tranches_opt: Option<Vec<ReleaseTranche>> = env
             .storage()
@@ -3394,6 +4602,12 @@ impl EscrowContract {
                     .set(&DataKey::AccruedFees, &(accrued_fees + fee_amount));
             }
 
+            let (_, earlier_fees) = Self::staged_totals(&env, trade_id);
+            env.storage().persistent().set(
+                &DataKey::StagedFees(trade_id),
+                &(earlier_fees + fee_amount),
+            );
+
             current_tranche.released = true;
             tranches.set(idx, current_tranche);
             env.storage()
@@ -3426,6 +4640,9 @@ impl EscrowContract {
             }
             Self::save_trade(&env, &key, &trade);
 
+            if all_released {
+                Self::publish_receipt(&env, &trade, SettlementOutcome::Released, 0, 0, 0);
+            }
             FundsReleasedEvent {
                 trade_id,
                 seller_amount,
@@ -3472,6 +4689,14 @@ impl EscrowContract {
                 caller.clone(),
                 "funds released to seller",
             );
+            Self::publish_receipt(
+                &env,
+                &trade,
+                SettlementOutcome::Released,
+                seller_amount,
+                0,
+                fee_amount,
+            );
             FundsReleasedEvent {
                 trade_id,
                 seller_amount,
@@ -3487,6 +4712,497 @@ impl EscrowContract {
     }
 
     // -----------------------------------------------------------------------
+    // Milestone allocation, release, and settlement (#677, #678, #679)
+    // -----------------------------------------------------------------------
+
+    /// Creates a trade whose escrowed value is allocated across ordered
+    /// milestones (#677). Mirrors `create_staged_trade`, including the staged
+    /// release feature flag, but keeps milestone state separate from tranche
+    /// state so existing staged-release storage is untouched.
+    pub fn create_milestone_trade(
+        env: Env,
+        buyer: Address,
+        seller: Address,
+        amount: i128,
+        buyer_loss_bps: u32,
+        seller_loss_bps: u32,
+        expires_at: Option<u64>,
+        milestone_amounts: Vec<i128>,
+    ) -> u64 {
+        assert!(
+            Self::is_staged_release_enabled(env.clone()),
+            "staged release feature is disabled"
+        );
+        let milestones = Self::build_milestone_records(&env, &milestone_amounts, amount);
+
+        let trade_id = Self::create_trade(
+            env.clone(),
+            buyer,
+            seller,
+            amount,
+            buyer_loss_bps,
+            seller_loss_bps,
+            expires_at,
+        );
+
+        env.storage()
+            .persistent()
+            .set(&DataKey::TradeMilestones(trade_id), &milestones);
+        Self::bump_trade_ttl(&env, trade_id);
+        MilestonesAllocatedEvent {
+            trade_id,
+            milestone_count: milestones.len(),
+            total_amount: amount,
+        }
+        .publish(&env);
+
+        trade_id
+    }
+
+    /// Sets or replaces the milestone allocation for a trade that is still in
+    /// `Created` status (#677). Buyer or admin only. Milestone amounts must be
+    /// strictly positive and sum exactly to the trade amount, so the full
+    /// escrowed value stays allocated and conserved.
+    pub fn set_milestone_allocations(
+        env: Env,
+        trade_id: u64,
+        caller: Address,
+        milestone_amounts: Vec<i128>,
+    ) {
+        assert!(
+            Self::is_staged_release_enabled(env.clone()),
+            "staged release feature is disabled"
+        );
+        caller.require_auth();
+        let key = DataKey::Trade(trade_id);
+        let trade: Trade = Self::load_trade(&env, &key);
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .expect("Not initialized");
+        assert!(
+            caller == trade.buyer || caller == admin,
+            "Unauthorized caller"
+        );
+        assert!(
+            matches!(trade.status, TradeStatus::Created),
+            "Trade must be in Created status to allocate milestones"
+        );
+
+        let milestones = Self::build_milestone_records(&env, &milestone_amounts, trade.amount);
+        env.storage()
+            .persistent()
+            .set(&DataKey::TradeMilestones(trade_id), &milestones);
+        Self::bump_trade_ttl(&env, trade_id);
+        MilestonesAllocatedEvent {
+            trade_id,
+            milestone_count: milestones.len(),
+            total_amount: trade.amount,
+        }
+        .publish(&env);
+    }
+
+    /// Returns the milestone allocation for a trade, if any (#677).
+    pub fn get_milestones(env: Env, trade_id: u64) -> Option<Vec<MilestoneRecord>> {
+        env.storage()
+            .persistent()
+            .get(&DataKey::TradeMilestones(trade_id))
+    }
+
+    /// Releases a specific milestone in full to the seller (#678).
+    ///
+    /// Authorization is milestone-scoped: the caller must be the buyer or the
+    /// admin, the trade must be funded or delivered, and the addressed
+    /// milestone must exist and must not already have been released. Repeated
+    /// submissions for the same milestone and out-of-range indices are
+    /// rejected without moving funds.
+    pub fn release_milestone(env: Env, trade_id: u64, milestone_index: u32, caller: Address) {
+        let milestones: Vec<MilestoneRecord> = env
+            .storage()
+            .persistent()
+            .get(&DataKey::TradeMilestones(trade_id))
+            .expect("Trade has no milestones");
+        assert!(
+            (milestone_index as usize) < milestones.len(),
+            "Milestone index out of range"
+        );
+        let milestone_amount = milestones.get(milestone_index).unwrap().amount;
+        let fee_bps: u32 = env.storage().instance().get(&DataKey::FeeBps).unwrap_or(0);
+        let fee_amount = checked_fee_amount(milestone_amount, fee_bps);
+        Self::settle_milestone(env.clone(), trade_id, milestone_index, milestone_amount, caller);
+        MilestoneReleasedEvent {
+            trade_id,
+            milestone_index,
+            seller_amount: milestone_amount - fee_amount,
+            fee_amount,
+        }
+        .publish(&env);
+    }
+
+    /// Settles one milestone against a partial delivery (#679).
+    ///
+    /// The milestone's escrowed value splits into delivered value, loss, and
+    /// fee: the fee is charged on the delivered value only, the seller is paid
+    /// the delivered value minus the fee, and the loss is refunded to the
+    /// buyer. `delivered_amount` must be within `[0, milestone amount]`; any
+    /// mismatch, out-of-range value, or repeated submission is rejected before
+    /// any transfer, leaving the escrow unchanged.
+    pub fn settle_milestone_partial(
+        env: Env,
+        trade_id: u64,
+        milestone_index: u32,
+        delivered_amount: i128,
+        caller: Address,
+    ) {
+        Self::settle_milestone(env, trade_id, milestone_index, delivered_amount, caller);
+    }
+
+    /// Validates a milestone allocation and builds its storage records (#677).
+    fn build_milestone_records(
+        env: &Env,
+        milestone_amounts: &Vec<i128>,
+        trade_amount: i128,
+    ) -> Vec<MilestoneRecord> {
+        assert!(
+            !milestone_amounts.is_empty(),
+            "milestones must not be empty"
+        );
+        let mut records = Vec::new(env);
+        let mut sum: i128 = 0;
+        for amount in milestone_amounts.iter() {
+            assert!(amount > 0, "milestone amount must be positive");
+            sum = sum.checked_add(amount).expect("milestone sum overflow");
+            records.push_back(MilestoneRecord {
+                amount,
+                released: false,
+                delivered_amount: None,
+            });
+        }
+        assert!(
+            sum == trade_amount,
+            "milestones must sum exactly to trade amount"
+        );
+        records
+    }
+
+    /// Shared settlement core for full and partial milestone payouts
+    /// (#678, #679). Performs all validation before any transfer so rejected
+    /// settlements leave the escrow untouched.
+    fn settle_milestone(
+        env: Env,
+        trade_id: u64,
+        milestone_index: u32,
+        delivered_amount: i128,
+        caller: Address,
+    ) {
+        Self::assert_not_paused(&env);
+        let key = DataKey::Trade(trade_id);
+        let mut trade: Trade = Self::load_trade(&env, &key);
+        assert!(
+            matches!(trade.status, TradeStatus::Funded | TradeStatus::Delivered),
+            "Trade must be funded or delivered"
+        );
+        caller.require_auth();
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .expect("Not initialized");
+        assert!(
+            caller == trade.buyer || caller == admin,
+            "Unauthorized caller"
+        );
+
+        let mut milestones: Vec<MilestoneRecord> = env
+            .storage()
+            .persistent()
+            .get(&DataKey::TradeMilestones(trade_id))
+            .expect("Trade has no milestones");
+        assert!(
+            (milestone_index as usize) < milestones.len(),
+            "Milestone index out of range"
+        );
+        let mut milestone = milestones.get(milestone_index).unwrap();
+        assert!(!milestone.released, "Milestone already settled");
+        assert!(
+            delivered_amount >= 0,
+            "delivered amount must be non-negative"
+        );
+        assert!(
+            delivered_amount <= milestone.amount,
+            "delivered amount exceeds milestone amount"
+        );
+
+        let fee_bps: u32 = env.storage().instance().get(&DataKey::FeeBps).unwrap_or(0);
+        let fee_amount = checked_fee_amount(delivered_amount, fee_bps);
+        let seller_payout = delivered_amount - fee_amount;
+        let buyer_refund = milestone.amount - delivered_amount;
+        assert!(
+            seller_payout + fee_amount + buyer_refund == milestone.amount,
+            "milestone settlement conservation invariant violated"
+        );
+        assert!(seller_payout >= 0, "seller payout must be non-negative");
+        assert!(fee_amount >= 0, "fee amount must be non-negative");
+        assert!(buyer_refund >= 0, "buyer refund must be non-negative");
+
+        let token_client = token::Client::new(&env, &trade.token);
+        if seller_payout > 0 {
+            token_client.transfer(
+                &env.current_contract_address(),
+                &trade.seller,
+                &seller_payout,
+            );
+        }
+        if buyer_refund > 0 {
+            token_client.transfer(
+                &env.current_contract_address(),
+                &trade.buyer,
+                &buyer_refund,
+            );
+        }
+        if fee_amount > 0 {
+            let accrued_fees: i128 = env
+                .storage()
+                .instance()
+                .get(&DataKey::AccruedFees)
+                .unwrap_or(0);
+            env.storage()
+                .instance()
+                .set(&DataKey::AccruedFees, &(accrued_fees + fee_amount));
+        }
+
+        milestone.released = true;
+        milestone.delivered_amount = Some(delivered_amount);
+        milestones.set(milestone_index, milestone);
+        env.storage()
+            .persistent()
+            .set(&DataKey::TradeMilestones(trade_id), &milestones);
+
+        let all_settled = milestones.iter().all(|m| m.released);
+        let now = env.ledger().timestamp();
+        trade.updated_at = now;
+        if all_settled {
+            trade.status = TradeStatus::Completed;
+            Self::update_release_sequence(&env, &trade, |sequence, at| {
+                sequence.released_at = Some(at);
+            });
+            Self::record_trade_event(
+                &env,
+                trade_id,
+                "released",
+                caller.clone(),
+                "final milestone settled — trade completed",
+            );
+        } else {
+            Self::record_trade_event(
+                &env,
+                trade_id,
+                "milestone_settled",
+                caller.clone(),
+                "milestone settled against delivered value",
+            );
+        }
+        Self::save_trade(&env, &key, &trade);
+        MilestoneSettledEvent {
+            trade_id,
+            milestone_index,
+            delivered_amount,
+            seller_payout,
+            fee_amount,
+            buyer_refund,
+        }
+        .publish(&env);
+    }
+
+    /// Blocks refunds that would over-pay a trade whose milestone payouts have
+    /// already started (#679).
+    fn assert_no_milestone_payouts(env: &Env, trade_id: u64) {
+        if let Some(milestones) = env
+            .storage()
+            .persistent()
+            .get::<_, Vec<MilestoneRecord>>(&DataKey::TradeMilestones(trade_id))
+        {
+            assert!(
+                milestones.iter().all(|m| !m.released),
+                "milestone payouts already started"
+            );
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Refund split for unpaid milestones (#694)
+    // -----------------------------------------------------------------------
+
+    /// Load a trade whose unpaid milestones can be split, with the unpaid amount.
+    fn load_splittable_trade(env: &Env, trade_id: u64, caller: &Address) -> (Trade, i128) {
+        let trade: Trade = Self::load_trade(env, &DataKey::Trade(trade_id));
+        assert!(
+            *caller == trade.buyer || *caller == trade.seller,
+            "Only the buyer or seller can agree a refund split"
+        );
+        assert!(
+            matches!(trade.status, TradeStatus::Funded | TradeStatus::Delivered),
+            "Trade must be Funded or Delivered to split a refund"
+        );
+        let tranches =
+            Self::get_trade_tranches(env.clone(), trade_id).expect("Trade has no milestones");
+        let mut unpaid = trade.amount;
+        for tranche in tranches.iter().filter(|t| t.released) {
+            unpaid -= tranche.amount;
+        }
+        assert!(unpaid > 0, "Trade has no unpaid milestones");
+        (trade, unpaid)
+    }
+
+    /// Propose returning `buyer_refund` of the unpaid milestones to the buyer and
+    /// paying the seller the rest, less the platform fee (#694).
+    ///
+    /// Nothing moves until the other party calls
+    /// [`EscrowContract::accept_refund_split`]. A new proposal from either party
+    /// replaces the open one.
+    pub fn propose_refund_split(env: Env, trade_id: u64, proposer: Address, buyer_refund: i128) {
+        Self::assert_not_paused(&env);
+        proposer.require_auth();
+        let (_, unpaid_amount) = Self::load_splittable_trade(&env, trade_id, &proposer);
+        assert!(
+            buyer_refund >= 0 && buyer_refund <= unpaid_amount,
+            "buyer_refund must be between 0 and the unpaid amount"
+        );
+
+        env.storage().persistent().set(
+            &TradeAuxKey::RefundSplit(trade_id),
+            &RefundSplit {
+                proposer: proposer.clone(),
+                buyer_refund,
+                unpaid_amount,
+                proposed_at: env.ledger().timestamp(),
+            },
+        );
+        Self::bump_trade_ttl(&env, trade_id);
+        RefundSplitProposedEvent {
+            trade_id,
+            proposer,
+            buyer_refund,
+            unpaid_amount,
+            schema_version: EVENT_SCHEMA_VERSION,
+        }
+        .publish(&env);
+    }
+
+    /// Accept the other party's split, pay both sides, and complete the trade (#694).
+    ///
+    /// `buyer_refund` must repeat the proposed amount, so a proposal replaced at the
+    /// last moment cannot be accepted by mistake. Milestones already paid are not
+    /// affected.
+    pub fn accept_refund_split(env: Env, trade_id: u64, caller: Address, buyer_refund: i128) {
+        Self::assert_not_paused(&env);
+        caller.require_auth();
+        let (mut trade, unpaid_amount) = Self::load_splittable_trade(&env, trade_id, &caller);
+        let proposal =
+            Self::get_refund_split(env.clone(), trade_id).expect("No refund split proposed");
+        assert!(
+            caller != proposal.proposer,
+            "The proposer cannot accept their own refund split"
+        );
+        assert!(
+            buyer_refund == proposal.buyer_refund,
+            "buyer_refund does not match the proposal"
+        );
+        assert!(
+            unpaid_amount == proposal.unpaid_amount,
+            "The unpaid amount changed after this split was proposed"
+        );
+
+        let fee_bps: u32 = env.storage().instance().get(&DataKey::FeeBps).unwrap_or(0);
+        let seller_raw = unpaid_amount - buyer_refund;
+        let fee_amount = checked_fee_amount(seller_raw, fee_bps);
+        let seller_amount = seller_raw - fee_amount;
+        assert!(
+            seller_amount >= 0 && fee_amount >= 0,
+            "refund split payouts must be non-negative"
+        );
+        assert!(
+            seller_amount + buyer_refund + fee_amount == unpaid_amount,
+            "accept_refund_split: conservation invariant violated"
+        );
+
+        trade.status = TradeStatus::Completed;
+        trade.updated_at = env.ledger().timestamp();
+        Self::save_trade(&env, &DataKey::Trade(trade_id), &trade);
+        env.storage()
+            .persistent()
+            .remove(&TradeAuxKey::RefundSplit(trade_id));
+        Self::update_release_sequence(&env, &trade, |sequence, at| {
+            sequence.released_at = Some(at);
+        });
+
+        let token_client = token::Client::new(&env, &trade.token);
+        if seller_amount > 0 {
+            token_client.transfer(
+                &env.current_contract_address(),
+                &trade.seller,
+                &seller_amount,
+            );
+        }
+        if buyer_refund > 0 {
+            token_client.transfer(&env.current_contract_address(), &trade.buyer, &buyer_refund);
+        }
+        if fee_amount > 0 {
+            let accrued_fees = Self::get_accrued_fees(env.clone());
+            env.storage()
+                .instance()
+                .set(&DataKey::AccruedFees, &(accrued_fees + fee_amount));
+        }
+
+        Self::record_trade_event(
+            &env,
+            trade_id,
+            "refund_split",
+            caller.clone(),
+            "unpaid milestones split by both parties",
+        );
+        RefundSplitSettledEvent {
+            trade_id,
+            accepted_by: caller,
+            buyer_refund,
+            seller_amount,
+            fee_amount,
+            schema_version: EVENT_SCHEMA_VERSION,
+        }
+        .publish(&env);
+    }
+
+    /// Withdraw or decline the open split proposal. Either party (#694).
+    pub fn cancel_refund_split(env: Env, trade_id: u64, caller: Address) {
+        caller.require_auth();
+        let trade: Trade = Self::load_trade(&env, &DataKey::Trade(trade_id));
+        assert!(
+            caller == trade.buyer || caller == trade.seller,
+            "Only the buyer or seller can agree a refund split"
+        );
+        let key = TradeAuxKey::RefundSplit(trade_id);
+        assert!(
+            env.storage().persistent().has(&key),
+            "No refund split proposed"
+        );
+        env.storage().persistent().remove(&key);
+        RefundSplitCancelledEvent {
+            trade_id,
+            cancelled_by: caller,
+            schema_version: EVENT_SCHEMA_VERSION,
+        }
+        .publish(&env);
+    }
+
+    /// The open split proposal for a trade, if any (#694).
+    pub fn get_refund_split(env: Env, trade_id: u64) -> Option<RefundSplit> {
+        env.storage()
+            .persistent()
+            .get(&TradeAuxKey::RefundSplit(trade_id))
+    }
+
+    // -----------------------------------------------------------------------
     // Dispute resolution
     // -----------------------------------------------------------------------
 
@@ -3498,6 +5214,8 @@ impl EscrowContract {
     ///   - Persists a `DisputeRecord` under `DataKey::DisputeData(trade_id)`
     ///   - Emits a `DisputeInitiated` event containing the trade ID, initiator,
     ///     and the supplied `reason_hash`
+    ///   - When a response window is configured, fixes the deadline by which the
+    ///     other party may answer with `respond_to_dispute` (#683)
     ///
     /// `reason_hash` should be an IPFS CID or the SHA-256 hex digest of a
     /// dispute brief so the full content lives off-chain but is committed here.
@@ -3520,6 +5238,16 @@ impl EscrowContract {
             initiator == trade.buyer || initiator == trade.seller,
             "Only the buyer or seller can initiate a dispute"
         );
+        if let Some(mut withdrawal) = Self::get_dispute_withdrawal(env.clone(), trade_id) {
+            assert!(
+                Self::may_open_again(&env, &trade, &withdrawal, &initiator),
+                "This dispute can no longer be reopened"
+            );
+            withdrawal.reopened = true;
+            env.storage()
+                .persistent()
+                .set(&TradeAuxKey::DisputeWithdrawal(trade_id), &withdrawal);
+        }
 
         let now = env.ledger().timestamp();
 
@@ -3532,6 +5260,28 @@ impl EscrowContract {
         env.storage()
             .persistent()
             .set(&DataKey::DisputeData(trade_id), &record);
+
+        // Fix the response deadline now, so a later policy change cannot
+        // shorten or lengthen a dispute already in progress (#683).
+        let window_secs = Self::get_dispute_response_window(env.clone());
+        if window_secs > 0 {
+            let respondent = if initiator == trade.buyer {
+                trade.seller.clone()
+            } else {
+                trade.buyer.clone()
+            };
+            env.storage().persistent().set(
+                &DataKey::DisputeResponse(trade_id),
+                &DisputeResponse {
+                    respondent,
+                    deadline: now
+                        .checked_add(window_secs)
+                        .expect("response deadline overflow"),
+                    response_hash: None,
+                    responded_at: None,
+                },
+            );
+        }
 
         // Lock the trade in Disputed state
         trade.status = TradeStatus::Disputed;
@@ -3560,11 +5310,398 @@ impl EscrowContract {
         .publish(&env);
     }
 
+    /// Withdraw a dispute and return the trade to `Funded` (#693).
+    ///
+    /// Only the party who opened the dispute may withdraw it, and only before any
+    /// mediator has voted or ruled. No funds move. To reopen it, call
+    /// `initiate_dispute` again; [`EscrowContract::can_reopen_dispute`] says whether
+    /// that is allowed.
+    pub fn withdraw_dispute(env: Env, trade_id: u64, caller: Address) {
+        caller.require_auth();
+        let key = DataKey::Trade(trade_id);
+        let mut trade: Trade = Self::load_trade(&env, &key);
+        assert!(
+            matches!(trade.status, TradeStatus::Disputed),
+            "Trade must be in Disputed status"
+        );
+        let record =
+            Self::get_dispute_record(env.clone(), trade_id).expect("Dispute record not found");
+        assert!(
+            caller == record.initiator,
+            "Only the party who opened the dispute can withdraw it"
+        );
+        assert!(
+            Self::get_dispute_votes(env.clone(), trade_id).is_empty(),
+            "Dispute cannot be withdrawn after a mediator has voted"
+        );
+
+        let now = env.ledger().timestamp();
+        let by_buyer = caller == trade.buyer;
+        let previous = Self::get_dispute_withdrawal(env.clone(), trade_id);
+        let withdrawal = DisputeWithdrawal {
+            withdrawn_at: now,
+            reopened: previous.as_ref().is_some_and(|p| p.reopened),
+            buyer_has_opened: by_buyer || previous.as_ref().is_some_and(|p| p.buyer_has_opened),
+            seller_has_opened: !by_buyer || previous.as_ref().is_some_and(|p| p.seller_has_opened),
+        };
+        env.storage()
+            .persistent()
+            .set(&TradeAuxKey::DisputeWithdrawal(trade_id), &withdrawal);
+
+        trade.status = TradeStatus::Funded;
+        trade.updated_at = now;
+        Self::save_trade(&env, &key, &trade);
+        Self::record_trade_event(
+            &env,
+            trade_id,
+            "dispute_withdrawn",
+            caller.clone(),
+            "dispute withdrawn by the party who opened it",
+        );
+        DisputeWithdrawnEvent {
+            trade_id,
+            withdrawn_by: caller,
+            withdrawn_at: now,
+            schema_version: EVENT_SCHEMA_VERSION,
+        }
+        .publish(&env);
+    }
+
+    /// Whether `party` may reopen a withdrawn dispute on this trade now (#693).
+    ///
+    /// Always false if no dispute was withdrawn, or if the trade has since been
+    /// settled, cancelled, or marked as delivered.
+    pub fn can_reopen_dispute(env: Env, trade_id: u64, party: Address) -> bool {
+        let trade: Trade = Self::load_trade(&env, &DataKey::Trade(trade_id));
+        (party == trade.buyer || party == trade.seller)
+            && matches!(trade.status, TradeStatus::Funded)
+            && Self::get_dispute_withdrawal(env.clone(), trade_id)
+                .is_some_and(|w| Self::may_open_again(&env, &trade, &w, &party))
+    }
+
+    /// The withdrawal history of a trade's disputes, if any (#693).
+    pub fn get_dispute_withdrawal(env: Env, trade_id: u64) -> Option<DisputeWithdrawal> {
+        env.storage()
+            .persistent()
+            .get(&TradeAuxKey::DisputeWithdrawal(trade_id))
+    }
+
+    /// The reopening policy: once per trade, within the window. A party who has
+    /// never opened a dispute keeps that right, so nobody can use it up for the
+    /// other side by opening and withdrawing one.
+    fn may_open_again(
+        env: &Env,
+        trade: &Trade,
+        withdrawal: &DisputeWithdrawal,
+        party: &Address,
+    ) -> bool {
+        let has_opened = if *party == trade.buyer {
+            withdrawal.buyer_has_opened
+        } else {
+            withdrawal.seller_has_opened
+        };
+        let within_window =
+            env.ledger().timestamp() <= withdrawal.withdrawn_at + DISPUTE_REOPEN_WINDOW_SECS;
+        !has_opened || (within_window && !withdrawal.reopened)
+    }
+
     /// Retrieve the `DisputeRecord` stored by `initiate_dispute()`, if any.
     pub fn get_dispute_record(env: Env, trade_id: u64) -> Option<DisputeRecord> {
         env.storage()
             .persistent()
             .get(&DataKey::DisputeData(trade_id))
+    }
+
+    /// Seconds a dispute's respondent has to answer; zero when no response
+    /// window is enforced, which is the default (#683).
+    pub fn get_dispute_response_window(env: Env) -> u64 {
+        env.storage()
+            .instance()
+            .get(&DataKey::DisputeResponseWindow)
+            .unwrap_or(0)
+    }
+
+    /// Set the dispute response window in seconds, or zero to disable it (#683).
+    ///
+    /// Admin only. Applies to disputes raised afterwards; deadlines already
+    /// fixed on open disputes do not move.
+    pub fn set_dispute_response_window(env: Env, window_secs: u64) {
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .expect("Not initialized");
+        admin.require_auth();
+        assert!(
+            window_secs <= DISPUTE_RESPONSE_WINDOW_CEILING_SECS,
+            "Dispute response window exceeds the maximum"
+        );
+
+        env.storage()
+            .instance()
+            .set(&DataKey::DisputeResponseWindow, &window_secs);
+        DisputeResponseWindowSetEvent {
+            window_secs,
+            schema_version: EVENT_SCHEMA_VERSION,
+        }
+        .publish(&env);
+        Self::bump_instance_ttl(&env);
+    }
+
+    /// Answer a dispute raised by the other party, before its deadline (#683).
+    ///
+    /// Only the party who did not raise the dispute may respond, once, and only
+    /// while the ledger timestamp is strictly before the deadline. A response
+    /// lets mediators rule immediately instead of waiting the window out.
+    ///
+    /// `response_hash` is an IPFS CID or digest; the content stays off-chain.
+    pub fn respond_to_dispute(
+        env: Env,
+        trade_id: u64,
+        respondent: Address,
+        response_hash: String,
+    ) {
+        respondent.require_auth();
+        assert!(!response_hash.is_empty(), "response_hash must not be empty");
+        assert!(
+            response_hash.len() <= MAX_HASH_LEN,
+            "response_hash exceeds max length"
+        );
+
+        let trade: Trade = Self::load_trade(&env, &DataKey::Trade(trade_id));
+        assert!(
+            matches!(trade.status, TradeStatus::Disputed),
+            "Trade must be in Disputed status"
+        );
+
+        let key = DataKey::DisputeResponse(trade_id);
+        let mut response: DisputeResponse = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .expect("Dispute has no response window");
+        assert!(
+            respondent == response.respondent,
+            "Only the party who did not raise the dispute can respond"
+        );
+        assert!(
+            response.responded_at.is_none(),
+            "Dispute response already submitted"
+        );
+        let now = env.ledger().timestamp();
+        assert!(
+            now < response.deadline,
+            "Dispute response deadline has passed"
+        );
+
+        response.response_hash = Some(response_hash.clone());
+        response.responded_at = Some(now);
+        env.storage().persistent().set(&key, &response);
+        Self::record_trade_event(
+            &env,
+            trade_id,
+            "dispute_responded",
+            respondent.clone(),
+            "dispute response submitted",
+        );
+
+        DisputeRespondedEvent {
+            trade_id,
+            respondent,
+            response_hash,
+            responded_at: now,
+            schema_version: EVENT_SCHEMA_VERSION,
+        }
+        .publish(&env);
+    }
+
+    /// The response deadline and any response for a dispute. `None` when the
+    /// dispute was raised without a response window.
+    pub fn get_dispute_response(env: Env, trade_id: u64) -> Option<DisputeResponse> {
+        env.storage()
+            .persistent()
+            .get(&DataKey::DisputeResponse(trade_id))
+    }
+
+    /// Panics while a dispute's respondent can still answer. Disputes with no
+    /// response window always pass (#683).
+    fn assert_response_window_closed(env: &Env, trade_id: u64) {
+        if let Some(response) = Self::get_dispute_response(env.clone(), trade_id) {
+            assert!(
+                response.responded_at.is_some() || env.ledger().timestamp() >= response.deadline,
+                "Dispute response window is still open"
+            );
+        }
+    }
+
+    /// What mediators must record before ruling (#684, #685).
+    pub fn get_dispute_policy(env: Env) -> DisputePolicy {
+        env.storage()
+            .instance()
+            .get(&AuxDataKey::DisputePolicy)
+            .unwrap_or(DisputePolicy {
+                require_reason: false,
+                require_declaration: false,
+            })
+    }
+
+    /// Set what mediators must record before ruling. Admin only (#684, #685).
+    ///
+    /// Applies to open disputes too. Votes already cast still count.
+    pub fn set_dispute_policy(env: Env, require_reason: bool, require_declaration: bool) {
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .expect("Not initialized");
+        admin.require_auth();
+
+        env.storage().instance().set(
+            &AuxDataKey::DisputePolicy,
+            &DisputePolicy {
+                require_reason,
+                require_declaration,
+            },
+        );
+        DisputePolicyUpdatedEvent {
+            require_reason,
+            require_declaration,
+            schema_version: EVENT_SCHEMA_VERSION,
+        }
+        .publish(&env);
+        Self::bump_instance_ttl(&env);
+    }
+
+    /// Declare whether the calling mediator has a conflict of interest in a
+    /// dispute (#685).
+    ///
+    /// Declaring a conflict bars the mediator from voting or ruling on that
+    /// dispute, whether or not declarations are required. A "no conflict"
+    /// declaration can later be changed to a conflict, never the reverse.
+    pub fn declare_conflict(env: Env, trade_id: u64, mediator: Address, has_conflict: bool) {
+        let mediator = Self::require_mediator(&env, mediator);
+        let trade: Trade = Self::load_trade(&env, &DataKey::Trade(trade_id));
+        assert!(
+            matches!(trade.status, TradeStatus::Disputed),
+            "Trade must be in Disputed status"
+        );
+        if !has_conflict {
+            assert!(
+                mediator != trade.buyer
+                    && mediator != trade.seller
+                    && Self::party_represented_by(&env, &trade, &mediator).is_none(),
+                "Mediator is connected to a trade party and must declare a conflict"
+            );
+        }
+        if let Some(previous) =
+            Self::get_conflict_declaration(env.clone(), trade_id, mediator.clone())
+        {
+            assert!(
+                has_conflict && !previous.has_conflict,
+                "Conflict declaration already made"
+            );
+        }
+        assert!(
+            !Self::get_dispute_votes(env.clone(), trade_id)
+                .iter()
+                .any(|vote| vote.mediator == mediator),
+            "Mediator has already voted on this dispute"
+        );
+
+        let now = env.ledger().timestamp();
+        let key = AuxDataKey::ConflictDeclaration(trade_id, mediator.clone());
+        env.storage().persistent().set(
+            &key,
+            &ConflictDeclaration {
+                has_conflict,
+                declared_at: now,
+            },
+        );
+        Self::bump_aux_if_present(&env, &key);
+        ConflictDeclaredEvent {
+            trade_id,
+            mediator,
+            has_conflict,
+            declared_at: now,
+            schema_version: EVENT_SCHEMA_VERSION,
+        }
+        .publish(&env);
+    }
+
+    /// A mediator's conflict declaration for a dispute, if any (#685).
+    pub fn get_conflict_declaration(
+        env: Env,
+        trade_id: u64,
+        mediator: Address,
+    ) -> Option<ConflictDeclaration> {
+        env.storage()
+            .persistent()
+            .get(&AuxDataKey::ConflictDeclaration(trade_id, mediator))
+    }
+
+    /// Panics if `mediator` declared a conflict on this dispute, or has made no
+    /// declaration while one is required (#685).
+    fn assert_no_conflict(env: &Env, trade_id: u64, mediator: &Address) {
+        match Self::get_conflict_declaration(env.clone(), trade_id, mediator.clone()) {
+            Some(declaration) => assert!(
+                !declaration.has_conflict,
+                "Mediator has declared a conflict on this dispute"
+            ),
+            None => assert!(
+                !Self::get_dispute_policy(env.clone()).require_declaration,
+                "Mediator must declare conflicts before ruling"
+            ),
+        }
+    }
+
+    /// Resolve a dispute alone and commit to the reason for the ruling (#684).
+    ///
+    /// Same rules and payouts as [`EscrowContract::resolve_dispute`].
+    /// `reason_hash` is an IPFS CID or digest of the written reason, 1 to
+    /// `MAX_HASH_LEN` bytes. It is stored with the ruling and cannot change.
+    pub fn resolve_dispute_with_reason(
+        env: Env,
+        trade_id: u64,
+        mediator: Address,
+        seller_gets_bps: u32,
+        reason_hash: String,
+    ) {
+        let mediator = Self::require_mediator(&env, mediator);
+        assert!(!reason_hash.is_empty(), "reason_hash must not be empty");
+        assert!(
+            reason_hash.len() <= MAX_HASH_LEN,
+            "reason_hash exceeds max length"
+        );
+        Self::rule_alone(&env, trade_id, seller_gets_bps, mediator.clone());
+
+        let now = env.ledger().timestamp();
+        let key = AuxDataKey::DecisionReason(trade_id);
+        env.storage().persistent().set(
+            &key,
+            &DecisionReason {
+                mediator: mediator.clone(),
+                seller_gets_bps,
+                reason_hash: reason_hash.clone(),
+                decided_at: now,
+            },
+        );
+        Self::bump_aux_if_present(&env, &key);
+        DecisionReasonEvent {
+            trade_id,
+            mediator,
+            seller_gets_bps,
+            reason_hash,
+            decided_at: now,
+            schema_version: EVENT_SCHEMA_VERSION,
+        }
+        .publish(&env);
+    }
+
+    /// The committed reason for a ruling made by one mediator, if any (#684).
+    pub fn get_decision_reason(env: Env, trade_id: u64) -> Option<DecisionReason> {
+        env.storage()
+            .persistent()
+            .get(&AuxDataKey::DecisionReason(trade_id))
     }
 
     /// Resolve a disputed trade with loss-sharing payouts.
@@ -3629,6 +5766,11 @@ impl EscrowContract {
     /// - The trade value is at or above the quorum threshold
     ///   (`"Trade value requires a mediator quorum; use cast_dispute_vote"`).
     /// - The trade does not exist or is not in `Disputed` status.
+    /// - The respondent has not answered and the response deadline has not
+    ///   passed (`"Dispute response window is still open"`).
+    /// - The dispute policy requires a reason; use
+    ///   [`EscrowContract::resolve_dispute_with_reason`] (#684).
+    /// - The mediator declared a conflict, or has not declared when required (#685).
     /// - A payout would be negative or would break cNGN conservation
     ///   (internal invariant; indicates a bug).
     ///
@@ -3640,7 +5782,16 @@ impl EscrowContract {
     pub fn resolve_dispute(env: Env, trade_id: u64, mediator: Address, seller_gets_bps: u32) {
         // 1. Verify caller is the registered mediator
         let mediator = Self::require_mediator(&env, mediator);
+        assert!(
+            !Self::get_dispute_policy(env.clone()).require_reason,
+            "A decision reason is required; use resolve_dispute_with_reason"
+        );
+        Self::rule_alone(&env, trade_id, seller_gets_bps, mediator);
+    }
 
+    /// Checks shared by both single-mediator paths, then settlement. Callers
+    /// must already have authorized `mediator`.
+    fn rule_alone(env: &Env, trade_id: u64, seller_gets_bps: u32, mediator: Address) {
         assert!(
             seller_gets_bps <= BPS_DIVISOR_U32,
             "seller_gets_bps must be <= 10_000"
@@ -3651,8 +5802,10 @@ impl EscrowContract {
             !Self::requires_quorum(env.clone(), trade_id),
             "Trade value requires a mediator quorum; use cast_dispute_vote"
         );
+        Self::assert_response_window_closed(&env, trade_id);
+        Self::assert_no_conflict(env, trade_id, &mediator);
 
-        Self::settle_dispute(&env, trade_id, seller_gets_bps, mediator);
+        Self::settle_dispute(env, trade_id, seller_gets_bps, mediator);
     }
 
     /// Apply a decided dispute outcome: compute the split, move the funds, and
@@ -3740,7 +5893,15 @@ impl EscrowContract {
             .instance()
             .set(&DataKey::TotalResolved, &(total_resolved + 1));
 
-        // 7. Emit event
+        // 7. Emit events
+        Self::publish_receipt(
+            &env,
+            &trade,
+            SettlementOutcome::DisputeResolved,
+            seller_net,
+            buyer_refund,
+            fee,
+        );
         DisputeResolvedEvent {
             trade_id,
             seller_payout: seller_net,
@@ -3871,7 +6032,7 @@ impl EscrowContract {
             return false;
         }
         let trade: Trade = Self::load_trade(&env, &DataKey::Trade(trade_id));
-        trade.amount >= config.value_threshold
+        Self::needs_quorum(&env, &trade, &config)
     }
 
     /// Votes cast so far on a disputed trade, in the order they were cast.
@@ -3931,6 +6092,8 @@ impl EscrowContract {
     /// - The trade does not require quorum (use `resolve_dispute`).
     /// - This mediator has already voted.
     /// - `rationale_hash` is empty or oversized.
+    /// - The dispute's response window is still open (#683).
+    /// - The mediator declared a conflict, or has not declared when required (#685).
     ///
     /// # Parameters
     ///
@@ -3987,11 +6150,14 @@ impl EscrowContract {
             "Trade must be in Disputed status"
         );
 
+        Self::assert_response_window_closed(&env, trade_id);
+
         let config = Self::get_quorum_config(env.clone());
         assert!(
-            config.enabled && trade.amount >= config.value_threshold,
+            Self::needs_quorum(&env, &trade, &config),
             "Trade does not require a mediator quorum; use resolve_dispute"
         );
+        Self::assert_no_conflict(&env, trade_id, &mediator);
 
         let now = env.ledger().timestamp();
         let mut state = Self::quorum_state(&env, trade_id).unwrap_or(QuorumState {
@@ -4105,7 +6271,7 @@ impl EscrowContract {
 
         let config = Self::get_quorum_config(env.clone());
         assert!(
-            config.enabled && trade.amount >= config.value_threshold,
+            Self::needs_quorum(&env, &trade, &config),
             "Trade does not require a mediator quorum; use resolve_dispute"
         );
 
@@ -4338,10 +6504,22 @@ impl EscrowContract {
         let is_party = caller == trade.buyer || caller == trade.seller;
         let is_mediator = Self::is_mediator(env.clone(), caller.clone());
 
-        assert!(
-            is_party || is_mediator,
-            "Only buyer, seller, or mediator can submit evidence"
-        );
+        // A cooperative member's evidence is recorded as the cooperative's, so
+        // adding members does not raise the per-party cap (#686).
+        let submitter = if is_party || is_mediator {
+            caller.clone()
+        } else {
+            let party = Self::party_represented_by(&env, &trade, &caller)
+                .expect("Only buyer, seller, or mediator can submit evidence");
+            Self::record_trade_event(
+                &env,
+                trade_id,
+                "evidence_by_member",
+                caller,
+                "evidence submitted by cooperative member",
+            );
+            party
+        };
 
         // Get existing evidence list or create new one
         let evidence_key = DataKey::EvidenceList(trade_id);
@@ -4355,7 +6533,7 @@ impl EscrowContract {
         // get_max_evidence_per_party (#272) so off-chain clients never drift.
         let caller_count = evidence_list
             .iter()
-            .filter(|r| r.submitter == caller)
+            .filter(|r| r.submitter == submitter)
             .count() as u32;
         assert!(
             caller_count < Self::get_max_evidence_per_party(env.clone()),
@@ -4365,7 +6543,7 @@ impl EscrowContract {
         // Create new evidence record
         let now = env.ledger().timestamp();
         let record = EvidenceRecord {
-            submitter: caller.clone(),
+            submitter: submitter.clone(),
             ipfs_hash: ipfs_hash.clone(),
             description_hash: description_hash.clone(),
             submitted_at: now,
@@ -4386,12 +6564,12 @@ impl EscrowContract {
         let legacy_bytes = Bytes::new(&env);
         env.storage()
             .persistent()
-            .set(&DataKey::Evidence(trade_id, caller.clone()), &legacy_bytes);
+            .set(&DataKey::Evidence(trade_id, submitter.clone()), &legacy_bytes);
         Self::bump_trade_ttl(&env, trade_id);
 
         EvidenceSubmittedEvent {
             trade_id,
-            submitter: caller,
+            submitter,
             evidence_hash: legacy_bytes,
         }
         .publish(&env);
@@ -4584,7 +6762,9 @@ impl EscrowContract {
     }
 
     /// Submit hashed delivery manifest fields for a funded trade.
-    /// Only seller may submit, and only once per trade.
+    /// Only the seller, or a member wallet the seller approved with
+    /// `set_cooperative_member`, may submit, and only once per trade. `seller` is
+    /// the submitting wallet; the record always names the trade's seller (#686).
     pub fn submit_manifest(
         env: Env,
         trade_id: u64,
@@ -4617,7 +6797,14 @@ impl EscrowContract {
             matches!(trade.status, TradeStatus::Funded),
             "Trade must be funded"
         );
-        assert!(seller == trade.seller, "Only seller can submit manifest");
+        if seller != trade.seller {
+            assert!(
+                seller != trade.buyer
+                    && Self::party_represented_by(&env, &trade, &seller)
+                        == Some(trade.seller.clone()),
+                "Only seller can submit manifest"
+            );
+        }
 
         let manifest_key = DataKey::Manifest(trade_id);
         assert!(
@@ -4625,8 +6812,18 @@ impl EscrowContract {
             "Manifest already submitted"
         );
 
+        if seller != trade.seller {
+            Self::record_trade_event(
+                &env,
+                trade_id,
+                "manifest_by_member",
+                seller,
+                "manifest submitted by cooperative member",
+            );
+        }
+
         let record = DeliveryManifestRecord {
-            seller: seller.clone(),
+            seller: trade.seller.clone(),
             driver_name_hash: driver_name_hash.clone(),
             driver_id_hash: driver_id_hash.clone(),
             submitted_at: env.ledger().timestamp(),
@@ -4639,7 +6836,7 @@ impl EscrowContract {
 
         ManifestSubmittedEvent {
             trade_id,
-            seller,
+            seller: trade.seller,
             driver_name_hash,
             driver_id_hash,
             timestamp: env.ledger().timestamp(),

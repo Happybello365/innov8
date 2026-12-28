@@ -26,12 +26,23 @@ export interface ExportTradesParams {
 }
 
 export const tradesApi = {
-  list: (token: string, params?: { status?: string; page?: number; limit?: number }) =>
+  list: (
+    token: string,
+    params?: {
+      status?: string;
+      page?: number;
+      limit?: number;
+      produce?: string;
+      region?: string;
+    },
+  ) =>
     request<TradeListResponse>(
       `/trades${createQueryString({
         status: params?.status,
         page: params?.page,
         limit: params?.limit,
+        produce: params?.produce,
+        region: params?.region,
       })}`,
       { token },
     ),
