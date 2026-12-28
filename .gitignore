@@ -23,3 +23,5 @@ gitleaks-report.sarif
 .kiro/specs/avatar-component/tasks.md
 
 .kiro/
+
+.staging-seed/

@@ -34,6 +34,13 @@ the backend metrics ingress policy. Panels remain empty until the
 corresponding trade events have occurred and been scraped. No additional
 exporter is needed.
 
+## API Latency SLO Dashboard
+
+[`infra/grafana/dashboards/api-latency-slo.json`](../infra/grafana/dashboards/api-latency-slo.json)
+shows S2 compliance, error budget, burn rate, and the slowest routes. It is
+provisioned like the other dashboards. Owner: Backend team. Triage steps:
+[API latency SLO runbook](./runbooks/api-latency-slo.md).
+
 ## Files
 
 - [`infra/grafana/dashboards/golden-signals.json`](../infra/grafana/dashboards/golden-signals.json)
