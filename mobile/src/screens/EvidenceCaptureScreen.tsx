@@ -14,10 +14,18 @@ import apiClient from '../api/client';
 import { useAuthStore } from '../stores/authStore';
 
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
+import { useNetworkStatus } from '../hooks/useNetworkStatus';
 type Props = StackScreenProps<RootStackParamList, 'EvidenceCapture'>;
 
 type MediaType = 'video' | 'photo';
 type UploadState = 'idle' | 'captured' | 'uploading' | 'done' | 'error';
+
+/**
+ * Guided stepper for dispute evidence uploads (#664): select -> review -> submit.
+ * Uploading evidence is network-dependent, so per the README offline-action
+ * rules the submit step is disabled while offline with an inline explanation.
+ */
+const STEPS = ['Select files', 'Review attachments', 'Submit evidence'] as const;
 
 interface CapturedMedia {
   type: MediaType;
@@ -30,7 +38,9 @@ export default function EvidenceCaptureScreen({ route, navigation }: Props) {
   const { tradeId } = route.params;
   const insets = useSafeAreaInsets();
   const { token } = useAuthStore();
+  const { isOffline } = useNetworkStatus();
 
+  const [step, setStep] = useState(0);
   const [selectedType, setSelectedType] = useState<MediaType>('video');
   const [captured, setCaptured] = useState<CapturedMedia | null>(null);
   const [uploadState, setUploadState] = useState<UploadState>('idle');
