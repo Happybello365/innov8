@@ -584,6 +584,13 @@ When escalating, share only the trade identifier, the dispute state, and the evi
 
 Vulnerability reports are handled under the timelines below. All times are measured from the moment a report is received through GitHub's private vulnerability reporting channel described in [SECURITY.md](./SECURITY.md). Reports are triaged by the security maintainers on rotation; the reporter is kept informed at each stage.
 
+### Cooperative and trade guides
+
+- [Cooperative Financial Reconciliation Runbook](./docs/runbooks/cooperative-financial-reconciliation.md)
+- [Supported Produce Quantity Units and Conversions](./docs/produce-quantity-units.md)
+- [Cooperative Wallet Custody Responsibilities](./docs/cooperative-wallet-custody.md)
+- [Trade Status Lifecycle Reference](./docs/trade-status-lifecycle.md)
+
 ### Issue triage and contribution workflow
 
 See the [Contributor Issue Triage Guide](./docs/contributor-issue-triage.md)
