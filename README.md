@@ -881,3 +881,8 @@ Changes to these workflows must keep existing behavior intact. Regression checks
 - [Settlement Calculation Worked Examples](./docs/settlement-calculation-worked-examples.md) — fee and loss-sharing math with hand-checked payouts.
 - [Buyer and Farmer Cancellation Policy](./docs/buyer-farmer-cancellation-policy.md) — who may cancel or refund at each trade status, and how.
 - [Mediator Conflict Declaration Procedure](./docs/mediator-conflict-declaration.md) — when and how mediators recuse from a dispute.
+
+## Handsoff notes
+
+<!-- handsoff-issue-672 -->
+- #672: [Mobile] Biometric unlock preference management
