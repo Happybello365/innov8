@@ -30,6 +30,8 @@ export type RootStackParamList = {
   NotificationPreferences: undefined;
   /** #258 — biometric lock settings */
   SecuritySettings: undefined;
+  /** #662 — cooperative member invitation deep link */
+  CooperativeInvite: { cooperativeId: string; inviteCode: string };
   /** #668 — farmer payout status notification workflow */
   FarmerPayoutStatus: { tradeId: string };
 };
