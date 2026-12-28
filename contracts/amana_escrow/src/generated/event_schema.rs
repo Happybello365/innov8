@@ -10,7 +10,7 @@ pub const EVENT_SCHEMA_VERSION: u32 = 1;
 ///
 /// Tests assert emitted topics against these constants, so a rename in
 /// the contract that is not reflected in the schema fails the suite.
-pub const EVENT_TOPICS: [(&str, &[&str]); 38] = [
+pub const EVENT_TOPICS: [(&str, &[&str]); 42] = [
     ("InitializedEvent", &["amana", "initialized"]),
     ("TradeCreatedEvent", &["TRDCRT"]),
     ("TradeFundedEvent", &["TRDFND"]),
@@ -49,10 +49,14 @@ pub const EVENT_TOPICS: [(&str, &[&str]); 38] = [
     ("MediatorWeightUpdatedEvent", &["MEDWGT"]),
     ("DeadlineExtensionBudgetEvent", &["DEDBGT"]),
     ("ExtensionPolicyUpdatedEvent", &["EXTPOL"]),
+    ("SellerDeliveryConfirmedEvent", &["SLRCNF"]),
+    ("BuyerDeliveryAcceptedEvent", &["BYRACC"]),
+    ("DisputeRespondedEvent", &["DSPRSP"]),
+    ("DisputeResponseWindowSetEvent", &["RSPWIN"]),
 ];
 
 /// Field names of every event, in declaration order.
-pub const EVENT_FIELDS: [(&str, &[&str]); 38] = [
+pub const EVENT_FIELDS: [(&str, &[&str]); 42] = [
     ("InitializedEvent", &["admin", "fee_bps", "timestamp"]),
     ("TradeCreatedEvent", &["trade_id", "buyer", "seller", "amount"]),
     ("TradeFundedEvent", &["trade_id", "amount"]),
@@ -91,4 +95,8 @@ pub const EVENT_FIELDS: [(&str, &[&str]); 38] = [
     ("MediatorWeightUpdatedEvent", &["mediator", "weight", "schema_version"]),
     ("DeadlineExtensionBudgetEvent", &["trade_id", "extensions_used", "extensions_remaining", "original_deadline", "extended_by_secs", "extension_secs_remaining", "schema_version"]),
     ("ExtensionPolicyUpdatedEvent", &["max_extensions", "max_total_extension_secs", "schema_version"]),
+    ("SellerDeliveryConfirmedEvent", &["trade_id", "seller", "delivery_hash", "confirmed_at", "schema_version"]),
+    ("BuyerDeliveryAcceptedEvent", &["trade_id", "buyer", "delivery_hash", "accepted_at", "schema_version"]),
+    ("DisputeRespondedEvent", &["trade_id", "respondent", "response_hash", "responded_at", "schema_version"]),
+    ("DisputeResponseWindowSetEvent", &["window_secs", "schema_version"]),
 ];
