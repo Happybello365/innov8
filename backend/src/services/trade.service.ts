@@ -12,6 +12,13 @@ import {
   recordTradeGmv,
 } from "../lib/metrics";
 import { buildPaginationMeta } from "../lib/paginationMeta";
+import {
+  CANONICAL_TRADE_STATUSES,
+  CanonicalTradeStatus,
+  PLAIN_LANGUAGE_STATUS_LABELS,
+  SettlementPreview,
+  toCanonicalTradeStatus,
+} from "../types/trade";
 
 function parseAdminPubkeys(): Set<string> {
   const raw = process.env.ADMIN_STELLAR_PUBKEYS ?? "";
@@ -60,7 +67,13 @@ export class TradeAccessDeniedError extends Error {
 export class DisputeTradeStatusError extends Error {
   status = 400;
   constructor(status: string) {
-    super(`Trade must be in FUNDED or DELIVERED status to initiate a dispute (current: ${status})`);
+    const canonical = toCanonicalTradeStatus(status);
+    const label = canonical
+      ? PLAIN_LANGUAGE_STATUS_LABELS[canonical]
+      : "an unrecognised status";
+    super(
+      `You can only raise a dispute once the buyer has funded the trade or the seller has marked it as delivered. This trade is currently "${label}".`,
+    );
     this.name = "DisputeTradeStatusError";
   }
 }
@@ -355,6 +368,46 @@ export class TradeService {
     return categoryRecord.id;
   }
 
+  /**
+   * Builds a plain-language settlement preview for a trade.
+   *
+   * Reuses the existing stroop helpers so preview amounts always match the
+   * amounts persisted and settled on-chain. Only non-sensitive fields are
+   * returned; addresses are never included.
+   */
+  async getSettlementPreview(id: string, callerAddress: string): Promise<SettlementPreview> {
+    const trade = await this.getTradeById(id, callerAddress);
+    if (!trade) {
+      throw new Error("Trade not found");
+    }
+
+    const amountStroops = parseDecimalToStroops(trade.amountUsdc);
+    const buyerLossStroops = (amountStroops * BigInt(trade.buyerLossBps)) / 10_000n;
+    const sellerLossStroops = (amountStroops * BigInt(trade.sellerLossBps)) / 10_000n;
+
+    const buyerPayoutStroops = amountStroops - buyerLossStroops;
+    const sellerPayoutStroops = amountStroops - sellerLossStroops;
+
+    const canonicalStatus = toCanonicalTradeStatus(trade.status) ?? "pending_signature";
+
+    return {
+      tradeId: trade.tradeId,
+      status: canonicalStatus,
+      statusLabel: PLAIN_LANGUAGE_STATUS_LABELS[canonicalStatus],
+      amountUsdc: formatStroopsToDecimal(amountStroops),
+      buyerLossBps: trade.buyerLossBps,
+      sellerLossBps: trade.sellerLossBps,
+      buyerPayoutUsdc: formatStroopsToDecimal(buyerPayoutStroops),
+      sellerPayoutUsdc: formatStroopsToDecimal(sellerPayoutStroops),
+      buyerLossUsdc: formatStroopsToDecimal(buyerLossStroops),
+      sellerLossUsdc: formatStroopsToDecimal(sellerLossStroops),
+      currency: "USDC",
+    };
+  }
+
   /** Alias for listUserTrades — used by trade.controller.test.ts */
   listTrades = this.listUserTrades.bind(this);
 }
+
+export const CANONICAL_TRADE_STATUS_SET = new Set<string>(CANONICAL_TRADE_STATUSES);
+export type { CanonicalTradeStatus };
