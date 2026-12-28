@@ -137,6 +137,9 @@ export default function MediatorPanelClient({ disputeId }: Props) {
   const prefersReducedMotion = usePrefersReducedMotion();
 
   const [execString, setExecString] = useState<string>("");
+  const [rationale, setRationale] = useState<string>("");
+  const [rationaleError, setRationaleError] = useState<string>("");
+  const [rationaleSaved, setRationaleSaved] = useState<string>("");
 
   const mediatorAddresses = useMemo(() => {
     const fromEnv = (process.env.NEXT_PUBLIC_MEDIATOR_WALLETS ?? "")
@@ -280,7 +283,43 @@ export default function MediatorPanelClient({ disputeId }: Props) {
     setExecString(s);
   }
 
+  function validateRationale(value: string): string {
+    const trimmed = value.trim();
+    if (trimmed.length < 20) {
+      return "Decision rationale must be at least 20 characters.";
+    }
+    if (trimmed.length > 2000) {
+      return "Decision rationale must be 2000 characters or fewer.";
+    }
+    return "";
+  }
+
+  function handleRationaleChange(value: string) {
+    setRationale(value);
+    setRationaleSaved("");
+    if (rationaleError) {
+      setRationaleError(validateRationale(value));
+    }
+  }
+
+  function handleSaveRationale() {
+    const error = validateRationale(rationale);
+    setRationaleError(error);
+    if (error) {
+      setRationaleSaved("");
+      return;
+    }
+    setRationaleSaved("Rationale saved for this decision.");
+  }
+
   function openConfirmationModal(sellerGetsBps: number, splitLabel: string) {
+    const error = validateRationale(rationale);
+    if (error) {
+      setRationaleError(error);
+      setRationaleSaved("");
+      return;
+    }
+    setRationaleError("");
     setModal({ isOpen: true, sellerGetsBps, splitLabel });
   }
 
