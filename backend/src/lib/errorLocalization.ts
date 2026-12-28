@@ -14,6 +14,13 @@
  *
  * Adding a translation: add an entry for the locale in `LOCALE_MESSAGES` below.
  * Adding a locale: add a new key following the BCP-47 two-letter pattern.
+ *
+ * Plain-language guidance (#753): user-facing messages must use everyday trade
+ * and settlement words ("trade", "payment held in escrow", "buyer confirmed
+ * delivery", "payment released to seller") rather than technical jargon such as
+ * "transaction", "status transition" or "domain rule". Messages must never
+ * include personal data (names, phone numbers, account numbers) — they only
+ * describe the error, never the person or the record.
  */
 
 import { ErrorCode } from "../errors/errorCodes";
@@ -25,12 +32,12 @@ const LOCALE_MESSAGES: Record<string, Partial<Record<ErrorCode, string>>> = {
     [ErrorCode.AUTH_ERROR]: "Authentification requise",
     [ErrorCode.NOT_FOUND]: "Ressource introuvable",
     [ErrorCode.INTERNAL_ERROR]: "Erreur interne du serveur",
-    [ErrorCode.TRADE_NOT_FOUND]: "Transaction introuvable",
-    [ErrorCode.TRADE_ACCESS_DENIED]: "Accès à cette transaction refusé",
-    [ErrorCode.TRADE_INVALID_STATUS]: "Statut de la transaction invalide pour cette action",
+    [ErrorCode.TRADE_NOT_FOUND]: "Échange introuvable",
+    [ErrorCode.TRADE_ACCESS_DENIED]: "Accès à cet échange refusé",
+    [ErrorCode.TRADE_INVALID_STATUS]: "Cet échange n'est pas à l'étape requise pour cette action",
     [ErrorCode.DISPUTE_NOT_FOUND]: "Litige introuvable",
     [ErrorCode.RATE_LIMIT_EXCEEDED]: "Trop de requêtes",
-    [ErrorCode.DOMAIN_ERROR]: "Règle métier violée",
+    [ErrorCode.DOMAIN_ERROR]: "Cette action n'est pas autorisée pour cet échange",
     [ErrorCode.INFRA_ERROR]: "Un service dépendant est indisponible",
   },
   yo: {
@@ -41,8 +48,10 @@ const LOCALE_MESSAGES: Record<string, Partial<Record<ErrorCode, string>>> = {
     [ErrorCode.INTERNAL_ERROR]: "Àṣìṣe ẹ̀rọ inú",
     [ErrorCode.TRADE_NOT_FOUND]: "A kò rí ìṣòwò yẹn",
     [ErrorCode.TRADE_ACCESS_DENIED]: "Ìwọle sí ìṣòwò yẹn kò gba",
+    [ErrorCode.TRADE_INVALID_STATUS]: "Ìṣòwò yẹn kò sí ní ipò tó yẹ fún ìgbésẹ̀ yìí",
     [ErrorCode.RATE_LIMIT_EXCEEDED]: "Ọpọ ìbéèrè jù lọ",
     [ErrorCode.DISPUTE_NOT_FOUND]: "A kò rí ìjiyan yẹn",
+    [ErrorCode.DOMAIN_ERROR]: "A kò gbà ìgbésẹ̀ yìí fún ìṣòwò yẹn",
   },
   ha: {
     // Hausa — widely spoken across the Nigerian savannah belt
@@ -52,8 +61,10 @@ const LOCALE_MESSAGES: Record<string, Partial<Record<ErrorCode, string>>> = {
     [ErrorCode.INTERNAL_ERROR]: "Kuskuren sabar na ciki",
     [ErrorCode.TRADE_NOT_FOUND]: "Ba a sami cinikin ba",
     [ErrorCode.TRADE_ACCESS_DENIED]: "An hana shiga wannan cinikin",
+    [ErrorCode.TRADE_INVALID_STATUS]: "Wannan cinikin bai kai matakin da ake buƙata ba don wannan aiki",
     [ErrorCode.RATE_LIMIT_EXCEEDED]: "Yawan buƙatu ya zarce iyaka",
     [ErrorCode.DISPUTE_NOT_FOUND]: "Ba a sami rikicin ba",
+    [ErrorCode.DOMAIN_ERROR]: "Ba a yarda da wannan aikin ba don wannan cinikin",
   },
 };
 
@@ -90,4 +101,31 @@ export function getLocalizedMessage(code: string, locale: string): string | null
 /** All locale codes that have at least one translation. */
 export function getSupportedLocales(): string[] {
   return Object.keys(LOCALE_MESSAGES);
+}
+
+/**
+ * Plain-language English fallback messages (#753). Used when a caller asks for
+ * a locale that has no translation for the code, so the user still sees
+ * everyday trade and settlement wording instead of a raw error code.
+ */
+const PLAIN_LANGUAGE_FALLBACKS: Partial<Record<ErrorCode, string>> = {
+  [ErrorCode.VALIDATION_ERROR]: "Some of the details you entered are missing or not correct",
+  [ErrorCode.AUTH_ERROR]: "Please sign in to continue",
+  [ErrorCode.NOT_FOUND]: "We could not find what you were looking for",
+  [ErrorCode.INTERNAL_ERROR]: "Something went wrong on our side. Please try again",
+  [ErrorCode.TRADE_NOT_FOUND]: "We could not find this trade",
+  [ErrorCode.TRADE_ACCESS_DENIED]: "You do not have access to this trade",
+  [ErrorCode.TRADE_INVALID_STATUS]: "This trade is not at the step needed for that action",
+  [ErrorCode.DISPUTE_NOT_FOUND]: "We could not find this dispute",
+  [ErrorCode.RATE_LIMIT_EXCEEDED]: "Too many requests. Please wait a moment and try again",
+  [ErrorCode.DOMAIN_ERROR]: "That action is not allowed for this trade",
+  [ErrorCode.INFRA_ERROR]: "A service we depend on is unavailable. Please try again shortly",
+};
+
+/**
+ * Returns the plain-language English message for `code`, or `null` when the
+ * code has no plain-language wording. Never includes personal data.
+ */
+export function getPlainLanguageMessage(code: string): string | null {
+  return (PLAIN_LANGUAGE_FALLBACKS as Record<string, string | undefined>)[code] ?? null;
 }

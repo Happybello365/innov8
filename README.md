@@ -133,12 +133,6 @@ Escalation tiers:
 - **Mobile Required Gate**: `npm ci`, `npm run type-check`, `npm run lint` in `mobile/`
 - **Contracts Required Gate**: `cargo test` in `contracts/amana_escrow/`
 
-Contact owners through the team's existing channels (issue tracker, team chat, and on-call rotation). Do not embed personal contact details, secrets, or PII 
-- **Frontend Required Gate**: `npm ci`, `npm run lint`, `npm run build`, `npm test` in `frontend/`
-- **Backend Required Gate**: `npm ci`, `npm run build`, `npm test` in `backend/`
-- **Mobile Required Gate**: `npm ci`, `npm run type-check`, `npm run lint` in `mobile/`
-- **Contracts Required Gate**: `cargo test` in `contracts/amana_escrow/`
-
 Contact owners through the team's existing channels (issue tracker, team chat, and on-call rotation). Do not embed personal contact details, secrets, or PII in this repository; keep rosters in the private team directory and reference roles here.
 
 To update the map, edit `docs/OWNERSHIP.md` and keep this summary table in sync. Ownership changes should be reviewed like any other documentation change.
@@ -190,6 +184,85 @@ Excluded:
 
 Keep this guide in sync with the release automation configuration whenever labels or inclusion rules change.
 
+## Plain-language financial terms glossary
+
+This glossary defines the trade and settlement terms used across the backend API, web
+frontend, and mobile app. User-facing copy (settlement previews, status labels, onboarding
+screens, and error messages) must use these terms consistently so farmers, buyers, and
+cooperative coordinators see the same words for the same concept on every platform.
+
+| Term | Plain-language meaning | Notes |
+| --- | --- | --- |
+| **Escrow** | Money held safely by innov8 until the trade is settled. | Never described as "locked funds" or "smart contract balance" in user-facing copy. |
+| **Escrowed value** | The total amount the buyer paid into escrow for a trade. | Shown in the trade's currency (e.g. cNGN). |
+| **Delivered value** | The value of goods the buyer confirmed as received. | Equals escrowed value on a full delivery. |
+| **Loss** | The value of goods that were not delivered or were rejected. | `Delivered value + Loss = Escrowed value`. |
+| **Fee** | The platform's settlement fee, charged on the delivered value only. | Never charged on the loss portion. |
+| **Farmer payout** | What the farmer receives: delivered value minus fee. | Zero on a total loss. |
+| **Buyer refund** | What the buyer gets back: the loss amount. | Zero on a full delivery. |
+| **Settlement preview** | A read-only estimate of the payout, refund, and fee before settlement runs. | Does not move funds or change trade state. |
+| **Trade status** | The current stage of a trade (e.g. funded, in transit, delivered, disputed, settled). | Must read identically on web and mobile. |
+| **Loss ratio** | The agreed share of loss borne by each party when a delivery is partial. | Negotiated per trade. |
+| **Coordinator** | A cooperative staff member who helps farmers use innov8. | Sees only their own cooperative's trades. |
+
+Rules for user-facing wording:
+
+- Use "fee", not "commission", "charge", or "spread".
+- Use "payout" for money going to the farmer and "refund" for money going back to the buyer.
+- Amounts are always shown with their currency and rounded per the settlement rules above.
+- Error messages describe what went wrong in plain language and never include party
+  identifiers, wallet addresses, or amounts beyond what the caller already supplied.
+
+See [`docs/financial-terms-glossary.md`](docs/financial-terms-glossary.md) for the full
+review record, including the intended users, inputs, and measurable outcome of the review.
+
+## Settlement preview usability test
+
+The settlement preview is validated with farmers, buyers, and cooperative coordinators
+before release. The test plan, participant profile, tasks, and recorded results live in
+[`docs/settlement-preview-usability-test.md`](docs/settlement-preview-usability-test.md).
+
+Summary of what is validated:
+
+- **Intended users:** smallholder farmers, buyers, and cooperative coordinators.
+- **Inputs:** representative trade lifecycle cases (full delivery, partial delivery, total
+  loss, disputed trade) using the same domain rules as the settlement engine.
+- **Measurable outcome:** at least 90% of participants correctly explain their payout or
+  refund and the fee after viewing the preview, with no participant able to see another
+  party's personal data.
+- **Failure scenarios covered:** invalid inputs, mismatched totals, out-of-range fee rates,
+  and offline/unavailable preview all show a plain-language message and leave escrow
+  unchanged.
+
+## Cross-platform trade status parity
+
+Trade status labels and transitions must be identical on the backend API, web frontend,
+and mobile app. The canonical status list and the parity check procedure are documented in
+[`docs/trade-status-parity.md`](docs/trade-status-parity.md).
+
+- The backend is the source of truth for trade status; clients render the status returned
+  by the API and never derive or rename it locally.
+- Each platform maps every API status to a plain-language label from the glossary above.
+- Parity checks compare the status set and labels across platforms in CI; a mismatch fails
+  the check.
+- Unknown or unexpected statuses are shown as a neutral "Status unavailable" message rather
+  than a raw enum value.
+
+## Guided access for new cooperative coordinators
+
+New cooperative coordinators get a short guided setup that walks them through connecting a
+wallet, confirming their cooperative, and viewing their first trade. The guide is
+documented in [`docs/coordinator-onboarding.md`](docs/coordinator-onboarding.md) and is
+implemented per platform:
+
+- **Backend:** onboarding endpoints report progress and required steps; they never return
+  wallet secrets or other members' personal data.
+- **Web:** `frontend/README.md` describes the onboarding screens and configuration.
+- **Mobile:** `mobile/README.md` describes the onboarding flow and offline behavior.
+
+Coordinator onboarding is limited to the coordinator's own cooperative. Requests for
+another cooperative's onboarding state are rejected with a generic authorization error.
+
 ## Mobile network state action guards
 
 The mobile app must not silently fail or queue unsupported work while the device is offline.
@@ -238,6 +311,86 @@ Copy the relevant `.env.example` files as described in the setup sections above.
 Do not share recovery phrases with anyone, including innov8 staff. Support will never ask for a recovery phrase or private key.
 
 For step-by-step testnet wallet creation, funding, network selection, and reset procedures, see the [Stellar Testnet Pilot Wallet Guide](./docs/stellar-testnet-pilot-wallet.md).
+
+### 4. Pilot Connectivity Readiness Assessment
+
+Before a cooperative starts trading in the pilot, the coordinator completes a connectivity readiness assessment so that every participant can reach the pilot services and complete a trade end to end. This assessment is documentation and verification only; it does not change application, contract, or configuration behavior.
+
+#### Responsibilities
+
+| Role | Responsibilities |
+| --- | --- |
+| **Pilot coordinator** | Confirms the participant roster, verifies each participant's device and network access, runs the checklist below with at least one representative participant, and reports the outcome to the innov8 team. |
+| **Participant (buyer, seller, driver)** | Installs the mobile app or opens the pilot frontend, connects their own wallet, confirms they can see their public address, and reports any connectivity problem to the coordinator. |
+| **innov8 team** | Provides the pilot endpoints and support channel, confirms wallet allowlisting, and investigates failures escalated by the coordinator. |
+
+#### Safeguards
+
+- **Wallet safety:** Participants connect their own wallet and confirm only the public address. The assessment never asks for a recovery phrase, private key, or wallet password; support will never request them either (see [Wallet Setup](#3-wallet-setup)).
+- **Privacy and data minimization:** The assessment records only the cooperative name, participant role, device type, and pass/fail per checklist item. Do not collect or share phone numbers, addresses, ID documents, or other personal data beyond what the participant already supplied to the cooperative.
+- **Dispute escalation:** Connectivity problems that block a trade are reported to the coordinator, who escalates to the innov8 team using the trade identifier and a description of the failure only — never secrets or full personal contact details (see [Mediator Decision-Making Guide](#️-mediator-decision-making-guide) §3).
+
+#### Pilot-ready checklist
+
+A cooperative is connectivity-ready when every item passes for at least one representative participant per role:
+
+- [ ] Participant can open the pilot frontend or mobile app and sign in.
+- [ ] Participant can connect their own wallet and see the expected public address.
+- [ ] Participant can load the trade list and open a trade in the pilot environment.
+- [ ] Participant can submit a test action (for example, a milestone update) and see it confirmed.
+- [ ] Mobile participants confirm offline behavior: network-dependent actions are disabled with an inline explanation, and queued work flushes when connectivity returns (see [Mobile network state action guards](#mobile-network-state-action-guards)).
+- [ ] Participant knows how to reach the coordinator for support and how disputes are escalated.
+- [ ] Coordinator has recorded the results and shared them with the innov8 team through the agreed support channel.
+
+#### Completion point
+
+The assessment is **complete** when the coordinator has confirmed every checklist item for each participant role, recorded the results without secrets or unnecessary personal data, and notified the innov8 team. Until then, the cooperative should not begin live pilot trades. Re-run the assessment when a participant changes device or network, or when the pilot endpoints change.
+
+#### User-facing behavior and operational configuration
+
+- **User-facing behavior:** Participants see the standard sign-in, wallet connection, and trade screens; there is no separate assessment mode in the app. Connectivity failures surface as inline messages, and offline-blocked actions explain why they are disabled.
+- **Operational configuration:** The coordinator uses the pilot endpoints and `.env` values supplied by the innov8 team (see [Environment](#2-environment)). No additional configuration is required for the assessment, and no secrets are stored in the assessment record.
+
+---
+
+## 📤 Cooperative Exit and Data Export Workflow
+
+This workflow describes how a cooperative leaves the pilot and receives an export of its data. It is documentation only and does not change application, contract, or configuration behavior.
+
+### 1. Responsibilities
+
+| Role | Responsibilities |
+| --- | --- |
+| **Pilot coordinator** | Submits the exit request on behalf of the cooperative, confirms the participant roster to be removed, and receives the export through the agreed secure channel. |
+| **innov8 team** | Verifies the request, confirms there are no open disputes or unsettled escrows, produces the export, and revokes pilot access after delivery. |
+| **Participants** | Stop initiating new trades once the exit is confirmed and confirm they have retrieved any records they need. |
+
+### 2. Prerequisites and safeguards
+
+- **Open disputes and escrows:** A cooperative cannot exit while it has open disputes or unsettled escrows. Those must be resolved through the existing dispute workflow first (see [Mediator Decision-Making Guide](#️-mediator-decision-making-guide)); funds remain governed by the smart contract settlement rules.
+- **Authorization:** Only the designated pilot coordinator may request an exit. The innov8 team verifies the request against the coordinator on record before producing any export; requests from other parties are declined.
+- **Data minimization:** The export contains only the cooperative's own trade records, settlement history, and participant roles. It excludes wallet recovery material, private keys, credentials, and other cooperatives' data. Personal data is limited to what the cooperative already supplied.
+- **Wallet safety:** The export never includes recovery phrases or private keys. Participants should move any remaining funds out of the pilot wallet themselves before access is revoked; the innov8 team will not ask for wallet secrets.
+- **Privacy:** Exports are delivered through an access-controlled channel to the coordinator only, and are not posted in issue trackers, chat, or escalation channels. Report suspected exposure per [SECURITY.md](./SECURITY.md).
+
+### 3. How to request and receive an export
+
+1. The coordinator confirms there are no open disputes or unsettled escrows and that participants have stopped new trades.
+2. The coordinator submits the exit request to the innov8 team through the agreed support channel, stating the cooperative name and the coordinator role on record — no secrets or unnecessary personal data.
+3. The innov8 team verifies the request, produces the export, and delivers it through the access-controlled channel.
+4. The coordinator confirms receipt and distributes records to participants as needed.
+5. The innov8 team revokes pilot access for the cooperative's participants and wallets.
+
+### 4. Completion point
+
+The workflow is **complete** when the coordinator has confirmed receipt of the export, the innov8 team has revoked pilot access, and no open disputes or unsettled escrows remain for the cooperative. Until all three are true, the cooperative is still considered active in the pilot.
+
+### 5. Failure states
+
+- **Open dispute or unsettled escrow:** The exit is paused until the dispute is resolved; the coordinator is told which trade is blocking.
+- **Unverified request:** The export is not produced; the innov8 team confirms the coordinator on record through the agreed channel.
+- **Delivery failure:** The innov8 team re-sends through the access-controlled channel; exports are never attached to public issues or chat.
+- **Suspected data exposure:** Follow [SECURITY.md](./SECURITY.md) and escalate immediately.
 
 ---
 
