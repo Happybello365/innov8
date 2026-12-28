@@ -302,11 +302,13 @@ function Step3Review({
   onBack,
   onSubmit,
   submitting,
+  isOffline,
 }: {
   data: FormData;
   onBack: () => void;
   onSubmit: () => void;
   submitting: boolean;
+  isOffline: boolean;
 }) {
   const qty = parseFloat(data.quantity);
   const price = parseFloat(data.pricePerUnit);
@@ -327,7 +329,9 @@ function Step3Review({
 
       <View style={stepStyles.noteCard}>
         <Text style={stepStyles.noteText}>
-          By submitting, you authorize a Stellar transaction to create an escrow trade.
+          {isOffline
+            ? "You're offline. This trade will be saved as a draft on this device and created automatically when you reconnect."
+            : 'By submitting, you authorize a Stellar transaction to create an escrow trade.'}
         </Text>
       </View>
 
@@ -339,11 +343,12 @@ function Step3Review({
           style={[stepStyles.btn, stepStyles.btnSubmit, submitting && stepStyles.btnDisabled]}
           onPress={onSubmit}
           disabled={submitting}
+          testID="create-trade-submit"
         >
           {submitting ? (
             <ActivityIndicator color="#fff" />
           ) : (
-            <Text style={stepStyles.btnText}>Create Trade</Text>
+            <Text style={stepStyles.btnText}>{isOffline ? 'Save Draft' : 'Create Trade'}</Text>
           )}
         </TouchableOpacity>
       </View>
