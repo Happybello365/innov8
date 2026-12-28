@@ -854,3 +854,10 @@ Changes to these workflows must keep existing behavior intact. Regression checks
 - Workflow records reject any field that looks like a recovery phrase, private key, or personal contact detail.
 - Dispute escalation from any workflow routes to the Mediator guide path and does not bypass it.
 - Settlement math and failure states (see [Failure states summary](#5-failure-states-summary)) are unchanged by workflow records.
+
+## Participant & operator guides
+
+- [Mediation response windows and escalation](docs/guides/mediation-response-windows.md)
+- [Evidence hash verification](docs/guides/evidence-hash-verification.md)
+- [Farmer delivery confirmation walkthrough](docs/guides/farmer-delivery-confirmation.md)
+- [Settlement receipt interpretation](docs/guides/settlement-receipt-interpretation.md)
