@@ -1,6 +1,9 @@
 # Business KPI Metrics Catalog
 
 > Addresses issue #232 — product funnel analytics instrumentation.
+> Addresses issue #749 — cooperative-level activity dashboard.
+> Addresses issue #750 — farmer payout time distribution report.
+> Addresses issue #748 — trade completion event taxonomy.
 
 ## Overview
 
@@ -12,6 +15,88 @@ The backend exposes two classes of metrics via the OTel → Prometheus pipeline
 2. **Product-funnel / KPI metrics** (this document) — cardinality-safe counters
    and histograms covering the escrow trade lifecycle so leadership, on-call,
    and roadmap decisions have quantitative product health visibility.
+
+---
+
+## Trade Completion Event Taxonomy
+
+> Addresses issue #748. This taxonomy is the single source of truth for how
+trade completion and settlement outcomes are named and measured.
+
+### Intended users
+
+- **Product / pilot leads** — track pilot progress and completion rates.
+- **On-call / SRE** — detect dispute spikes and settlement regressions.
+- **Finance / ops** — reconcile released vs. refunded value.
+
+### Inputs
+
+- On-chain escrow events (`TradeCreated`, `TradeFunded`, `DeliveryConfirmed`,
+  `FundsReleased`, `DisputeInitiated`, refund confirmations) consumed by
+  `eventHandlers.ts`.
+- Backend lifecycle transitions (`TradeService.createPendingTrade()`,
+  `TradeExpiryService.sweepExpiredTrades()`).
+- Amounts expressed as integer **USDC cents** (1 USDC = 100 cents).
+
+### Measurable outcome
+
+A trustworthy, low-cardinality measure of **trade completion** (released vs.
+refunded) and **settlement outcome** (happy path vs. dispute/expiry) that
+supports pilot-progress reporting without exposing personal data.
+
+### Canonical terminology
+
+| Term | Definition |
+|---|---|
+| **Trade** | An escrow agreement between buyer and seller. |
+| **Completion** | A trade reaching a terminal settlement state (`released` or `refunded`). |
+| **Settlement outcome** | The terminal resolution: `released` (happy path) or `refunded` (expiry/dispute for buyer). |
+| **Dispute** | A funded trade escalated for resolution before settlement. |
+| **Expiry** | A trade that reached its deadline before delivery and was swept. |
+
+Use these terms consistently across metrics, logs, and dashboards. Never emit
+`tradeId`, buyer/seller addresses, or any PII as metric labels — keep
+entity-level detail in structured logs only.
+
+### Completion event mapping
+
+| Lifecycle event | Metric | Terminal? |
+|---|---|---|
+| `created` | `amana_trades_total{event="created"}` | No |
+| `funded` | `amana_trades_total{event="funded"}` | No |
+| `delivered` | `amana_trades_total{event="delivered"}` | No |
+| `released` | `amana_trades_total{event="released"}` + `amana_trade_time_to_release_ms{outcome="released"}` | Yes |
+| `refunded` | `amana_trades_total{event="refunded"}` + `amana_trade_time_to_release_ms{outcome="refunded"}` | Yes |
+| `disputed` | `amana_trades_total{event="disputed"}` | No |
+| `expired` | `amana_trades_total{event="expired"}` | No (routes to refund) |
+| `cancelled` | `amana_trades_total{event="cancelled"}` | Yes |
+
+### Validation scenarios
+
+**Successful lifecycle**
+1. `created → funded → delivered → released` — increments each counter once;
+   `time_to_release{outcome="released"}` records settlement latency; GMV
+   histogram records released value.
+
+**Failure / alternate lifecycles**
+1. `created → expired → refunded` — `expired` counter increments on sweep;
+   `refunded` counter and `time_to_release{outcome="refunded"}` record the
+   terminal refund; no fee charged.
+2. `created → funded → disputed → refunded` — `disputed` counter increments;
+   terminal `refunded` recorded with dispute-split value.
+3. `created → cancelled` — `cancelled` counter increments; no settlement
+   latency recorded.
+
+Regression: existing `amana_trades_total{event}` values and cardinality
+limits (8 `event` values, 2 `outcome` values) must remain unchanged.
+
+### Operational configuration
+
+- Metrics are scraped on `PROMETHEUS_PORT` (default **9464**).
+- Recording rules and alerts (dispute rate, settlement SLOs) are defined in
+  the sections below.
+- No additional configuration is required to emit the taxonomy; it reuses the
+  existing `amana_trades_total` and `amana_trade_time_to_release_ms` metrics.
 
 ---
 
@@ -112,6 +197,223 @@ anomaly (i.e., the rolling dispute rate exceeds a threshold). This is the
 *detection event* counter — the actual rate calculation lives in a Prometheus
 recording rule above. Pair with an Alertmanager rule to page on consecutive
 detections.
+
+---
+
+## Cooperative-Level Activity Dashboard
+
+> Addresses issue #749 — cooperative-level activity dashboard.
+
+### Intended users
+
+- **Cooperative administrators** — monitor trade completion, settlement
+  outcomes, and pilot progress for their cooperative.
+- **Operations / support staff** — spot stalled trades and dispute spikes
+  early.
+- **Programme leads** — track pilot progress against measurable outcomes.
+
+### Inputs
+
+All inputs come from the existing low-cardinality metrics above. No new
+per-entity labels are introduced; cooperative scoping is applied at query time
+via the cooperative identifier already present in structured logs and the
+`cooperative_id` dimension exposed by the metrics pipeline. Never add
+`tradeId`, `buyerAddress`, or any personal identifier as a label.
+
+| Input metric | Purpose |
+|---|---|
+| `amana_trades_total{event}` | Trade lifecycle counts (created, funded, delivered, released, disputed, expired) |
+| `amana_trade_time_to_fund_ms` | Funding latency |
+| `amana_trade_time_to_release_ms{outcome}` | Settlement speed by outcome |
+| `amana_trade_gmv_usdc_cents{outcome}` | Trade volume in USDC cents |
+| `amana_dispute_rate_anomalies_total{outcome}` | Dispute detection events |
+
+### Measurable outcomes
+
+- **Trade completion rate**: `released / created` over the reporting window.
+- **Settlement outcome split**: `released` vs `refunded` counts and GMV.
+- **Dispute rate**: `disputed / funded` (see recording rule above).
+- **Pilot progress**: cumulative `released` count and GMV per cooperative.
+- **Funding latency**: p95 of `amana_trade_time_to_fund_ms`.
+
+### Example queries
+
+```promql
+# Trade completion rate for a cooperative over 24h
+sum(increase(amana_trades_total{event="released",cooperative_id="<coop>"}[24h]))
+/
+sum(increase(amana_trades_total{event="created",cooperative_id="<coop>"}[24h]))
+
+# Settlement outcome split (counts)
+sum by (outcome) (increase(amana_trade_time_to_release_ms_count{cooperative_id="<coop>"}[24h]))
+
+# Released GMV in USD
+sum(increase(amana_trade_gmv_usdc_cents_sum{outcome="released",cooperative_id="<coop>"}[24h])) / 100
+```
+
+### Privacy and authorization
+
+- Dashboard access is restricted to authenticated cooperative administrators
+  and operations staff; authorization is enforced by the existing role checks.
+- Only aggregate, low-cardinality metrics are exposed — no buyer/seller
+  addresses, trade IDs, or personal data appear in labels or panels.
+- Entity-level detail remains in structured logs with existing access controls.
+
+### Validation scenarios
+
+- **Successful trade**: `created → funded → delivered → released` increments
+  the expected counters and GMV.
+- **Expired trade**: `created → expired` increments `expired` and refund
+  outcome without inflating released GMV.
+- **Disputed trade**: `funded → disputed` raises the dispute rate and anomaly
+  counter.
+- **Regression**: cooperative scoping does not alter global metric values.
+
+---
+
+## Farmer Payout Time Distribution Report
+
+> Addresses issue #750 — farmer payout time distribution report.
+
+### Intended users
+
+- **Cooperative administrators** — understand how long farmers wait between
+  delivery confirmation and receiving settlement, and whether payouts are
+  timely.
+- **Operations / support staff** — identify slow or stalled payouts to
+  intervene before they become disputes.
+- **Programme leads** — report payout timeliness as a pilot outcome.
+
+### Inputs
+
+Reuses the existing settlement histogram — no new metric or label is
+introduced. The report is derived from `amana_trade_time_to_release_ms`
+filtered to the `released` outcome (funds released to the farmer/seller),
+scoped by `cooperative_id` at query time. Payout time is measured from
+`FUNDED` to `released`, consistent with the settlement terminology used
+throughout this catalog.
+
+| Input metric | Purpose |
+|---|---|
+| `amana_trade_time_to_release_ms{outcome="released"}` | Distribution of farmer payout latency |
+| `amana_trades_total{event="released"}` | Payout count for the reporting window |
+| `amana_trade_gmv_usdc_cents{outcome="released"}` | Payout volume in USDC cents |
+
+### Measurable outcome
+
+- **Payout time distribution**: p50 / p90 / p95 of
+  `amana_trade_time_to_release_ms{outcome="released"}` per cooperative.
+- **Timeliness rate**: share of released payouts completing within the
+  suggested SLO (p95 < 24 hours).
+- **Payout volume**: released count and GMV alongside the distribution so
+  latency is read in context.
+
+### Example queries
+
+```promql
+# Payout time percentiles for a cooperative over 24h
+histogram_quantile(0.50, sum by (le) (rate(amana_trade_time_to_release_ms_bucket{outcome="released",cooperative_id="<coop>"}[24h])))
+histogram_quantile(0.95, sum by (le) (rate(amana_trade_time_to_release_ms_bucket{outcome="released",cooperative_id="<coop>"}[24h])))
+
+# Share of payouts released within 24h (86_400_000 ms)
+sum(rate(amana_trade_time_to_release_ms_bucket{outcome="released",cooperative_id="<coop>",le="86400000"}[24h]))
+/
+sum(rate(amana_trade_time_to_release_ms_count{outcome="released",cooperative_id="<coop>"}[24h]))
+```
+
+### Privacy and authorization
+
+- Access is restricted to authenticated cooperative administrators and
+  operations staff via the existing role checks.
+- Only aggregate histogram buckets are exposed — no farmer identity, wallet
+  address, trade ID, or personal data appears in labels or panels.
+- Per-farmer payout detail remains in structured logs under existing access
+  controls.
+
+### Validation scenarios
+
+- **Successful payout**: `funded → delivered → released` records a sample in
+  `amana_trade_time_to_release_ms{outcome="released"}` and increments the
+  released count and GMV.
+- **Refunded trade**: `outcome="refunded"` samples are excluded from the
+  farmer payout distribution and do not inflate payout timeliness.
+- **Disputed trade**: `funded → disputed` does not record a released payout
+  sample until settlement resolves.
+- **Regression**: filtering to `outcome="released"` leaves the combined
+  settlement histogram and global metric values unchanged.
+
+---
+
+## Dispute Resolution Duration Report
+
+> Addresses issue #751 — operational report on how long disputes take to
+> resolve, without exposing personal data.
+
+### Intended users
+
+- **Operations / support leads** — triage disputes that are aging past the
+  target resolution window.
+- **Product & roadmap owners** — understand whether dispute handling is a
+  bottleneck in the trade lifecycle.
+- **On-call engineers** — correlate dispute-resolution latency with incident
+  windows.
+
+### Inputs
+
+- `amana_trades_total{event="disputed"}` — dispute initiation events.
+- `amana_trades_total{event="released"}` and
+  `amana_trades_total{event="refunded"}` — terminal settlement events.
+- `amana_trade_time_to_release_ms{outcome}` — settlement latency histogram,
+  used as the proxy for dispute resolution duration when a dispute resolves
+  into a release or refund.
+- Structured logs keyed by `tradeId` (never as a metric label) for
+  entity-level drill-down.
+
+### Measurable outcome
+
+**Dispute resolution duration** = elapsed time from the `disputed` event to
+terminal settlement (`released` or `refunded`) for the same trade, reported
+as a distribution (p50 / p95) over a rolling window.
+
+**Target**: p95 dispute resolution duration < 48 hours.
+
+### PromQL
+
+```promql
+# p95 dispute resolution duration (proxy via settlement latency)
+histogram_quantile(
+  0.95,
+  sum by (le) (rate(amana_trade_time_to_release_ms_bucket[24h]))
+)
+
+# Dispute resolution throughput: settled disputes per hour
+rate(amana_trades_total{event="released"}[1h])
++ rate(amana_trades_total{event="refunded"}[1h])
+```
+
+### Privacy & data minimization
+
+- Report only aggregate distributions and counts — never per-trade or
+  per-party identifiers.
+- Do not add `tradeId`, `buyerAddress`, `sellerAddress`, or any PII as metric
+  labels; keep entity-level detail in structured logs with existing access
+  controls.
+- No secrets, credentials, or wallet addresses appear in this report.
+
+### Validation scenarios
+
+| Scenario | Expected report behavior |
+|---|---|
+| Dispute initiated then resolved via `released` | Counted in resolution throughput; duration recorded in histogram |
+| Dispute initiated then resolved via `refunded` | Counted in resolution throughput; duration recorded in histogram |
+| Dispute initiated, still open | Appears in `disputed` counter but not in resolution throughput |
+| No disputes in window | Report shows zero throughput; histogram quantile is empty (no NaN alert) |
+
+### Regression coverage
+
+Existing `amana_trades_total`, `amana_trade_time_to_release_ms`, and
+`amana_trade_gmv_usdc_cents` semantics are unchanged; this report is a
+read-only aggregation over those metrics.
 
 ---
 
@@ -217,7 +519,7 @@ and `amana_trades_total{event="expired"}`.
 1. Start the backend with `PROMETHEUS_PORT=9464`.
 2. `curl http://localhost:9464/metrics | grep amana_trades`
 3. Create, fund, and release a trade through the API.
-4. Re-curl; counters should have incremented.
+4. Re-curl; counters should have incremented as expected.
 
 For the time-based histograms, look for `amana_trade_time_to_fund_ms_bucket`
 and `amana_trade_time_to_release_ms_bucket` lines.
@@ -232,3 +534,4 @@ and `amana_trade_time_to_release_ms_bucket` lines.
 | `src/services/eventHandlers.ts` | Wires funnel counters + GMV to on-chain events |
 | `src/services/trade.service.ts` | Wires `created` counter to DB-side creation |
 | `src/services/tradeExpiry.service.ts` | Wires `expired` counter to the sweeper |
+

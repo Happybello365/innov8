@@ -31,6 +31,11 @@ const savedFilterBodySchema = z.object({
   filter: reportFilterSchema,
 });
 
+const pilotMetricsQuerySchema = z.object({
+  createdAfter: z.string().datetime().optional(),
+  createdBefore: z.string().datetime().optional(),
+});
+
 function parseFilter(raw: z.infer<typeof reportFilterSchema>) {
   return {
     ...raw,
@@ -129,6 +134,75 @@ export function createAdminReportRouter(): Router {
         }
         const rows = await adminReportService.query(saved.filter);
         res.status(200).json({ filterId: saved.id, filterName: saved.name, rows, count: rows.length });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  /**
+   * GET /api/admin/reports/pilot-metrics
+   *
+   * Aggregate pilot trade completion metrics (completion rate, time-to-completion,
+   * and dispute rate). Reuses the existing report query so domain rules stay in
+   * one place. Wallet addresses and other PII are intentionally omitted from the
+   * response; only aggregate counts and durations are returned.
+   */
+  router.get(
+    "/api/admin/reports/pilot-metrics",
+    authMiddleware,
+    adminMiddleware,
+    adminRateLimit,
+    validateRequest({ query: pilotMetricsQuerySchema }),
+    async (req: AuthRequest, res: Response, next) => {
+      try {
+        const query = req.query as z.infer<typeof pilotMetricsQuerySchema>;
+        const rows = await adminReportService.query({
+          createdAfter: query.createdAfter ? new Date(query.createdAfter) : undefined,
+          createdBefore: query.createdBefore ? new Date(query.createdBefore) : undefined,
+        });
+
+        const totalTrades = rows.length;
+        const completedTrades = rows.filter(
+          (row) => row.trade.status === TradeStatus.COMPLETED,
+        );
+        const disputedTrades = rows.filter(
+          (row) =>
+            row.dispute !== null &&
+            row.dispute !== undefined &&
+            row.dispute.status !== DisputeStatus.RESOLVED,
+        );
+
+        const completionDurationsMs = completedTrades
+          .map((row) => {
+            const createdAt = row.trade.createdAt
+              ? new Date(row.trade.createdAt).getTime()
+              : NaN;
+            const completedAt = row.trade.completedAt
+              ? new Date(row.trade.completedAt).getTime()
+              : NaN;
+            if (Number.isNaN(createdAt) || Number.isNaN(completedAt)) return null;
+            const delta = completedAt - createdAt;
+            return delta >= 0 ? delta : null;
+          })
+          .filter((delta): delta is number => delta !== null);
+
+        const averageTimeToCompletionMs =
+          completionDurationsMs.length > 0
+            ? Math.round(
+                completionDurationsMs.reduce((sum, delta) => sum + delta, 0) /
+                  completionDurationsMs.length,
+              )
+            : null;
+
+        res.status(200).json({
+          totalTrades,
+          completedTrades: completedTrades.length,
+          disputedTrades: disputedTrades.length,
+          completionRate: totalTrades > 0 ? completedTrades.length / totalTrades : null,
+          disputeRate: totalTrades > 0 ? disputedTrades.length / totalTrades : null,
+          averageTimeToCompletionMs,
+        });
       } catch (err) {
         next(err);
       }
