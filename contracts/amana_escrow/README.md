@@ -170,3 +170,18 @@ safety, privacy, and dispute-escalation expectations).
 This workflow requires no contract changes. Contract behavior, `DataKey`
 storage layout, and the storage compatibility contract described above are
 unchanged.
+
+## Pilot settlement reconciliation
+
+Pilot settlement reconciliation cadence, coordinator/participant
+responsibilities, and the pilot-ready checklist are documented in
+[Pilot Settlement Reconciliation Cadence](../../docs/pilot-settlement-reconciliation.md).
+
+During pilot reconciliation, **on-chain escrow balances are the authoritative
+source** of truth: off-chain ledger records are compared against the contract's
+escrowed amounts per trade, and any drift is reviewed against the on-chain
+state rather than the reverse. Trades with an open dispute are excluded from
+automatic drift resolution and are escalated through the dispute flow
+(mediator review) before any reconciliation adjustment is recorded; no
+reconciliation step bypasses the existing dispute-escalation safeguards or
+requests secrets or unnecessary personal data.
